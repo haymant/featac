@@ -132,6 +132,8 @@ std::vector<IndicatorSpec> parse_indicator_list(const std::vector<std::string>& 
         } else if (spec.name == "MA") {
             spec.type = "MA";
             spec.period = 30;
+        } else if (spec.name.size() >= 3 && spec.name.substr(0, 3) == "CDL") {
+            spec.type = spec.name;
         } else {
             continue;
         }
@@ -163,7 +165,8 @@ std::vector<IndicatorSpec> parse_indicator_list(const std::vector<std::string>& 
                    spec.type == "NVI" || spec.type == "PVI" || spec.type == "MAMA" ||
                    spec.type == "HT_TRENDLINE" || spec.type == "HT_DCPERIOD" ||
                    spec.type == "HT_DCPHASE" || spec.type == "HT_PHASOR" ||
-                   spec.type == "HT_SINE" || spec.type == "HT_TRENDMODE") {
+                   spec.type == "HT_SINE" || spec.type == "HT_TRENDMODE" ||
+                   (spec.type.size() >= 3 && spec.type.substr(0, 3) == "CDL")) {
             // no additional params
         } else if (spec.type == "MA") {
             spec.params_key += "_" + std::to_string(spec.period);
@@ -265,17 +268,6 @@ static const std::vector<std::string> kNamedIndicators = {
     "HT_PHASOR", "HT_SINE", "HT_TRENDMODE",
 };
 
-std::vector<std::string> default_all_indicators() {
-    std::vector<std::string> out;
-    for (const auto& [base, periods] : kNumVariants) {
-        for (int p : periods) {
-            out.push_back(base + std::to_string(p));
-        }
-    }
-    out.insert(out.end(), kNamedIndicators.begin(), kNamedIndicators.end());
-    return out;
-}
-
 // -----------------------------------------------------------------------
 // Indicator metadata table — used to populate the indicator_meta DuckDB
 // table and for the --list CLI output.
@@ -355,7 +347,90 @@ static const std::vector<IndicatorMeta> kIndicatorMetadata = {
     {"OBV",    "Volume Indicators","On Balance Volume"},
     {"PVI",    "Volume Indicators","Positive Volume Index"},
     {"PVO",    "Volume Indicators","Percentage Volume Oscillator"},
+    // ---- Pattern Recognition ----
+    {"CDL2CROWS","Pattern Recognition","Two Crows"},
+    {"CDL3BLACKCROWS","Pattern Recognition","Three Black Crows"},
+    {"CDL3INSIDE","Pattern Recognition","Three Inside Up/Down"},
+    {"CDL3LINESTRIKE","Pattern Recognition","Three-Line Strike"},
+    {"CDL3OUTSIDE","Pattern Recognition","Three Outside Up/Down"},
+    {"CDL3STARSINSOUTH","Pattern Recognition","Three Stars In The South"},
+    {"CDL3WHITESOLDIERS","Pattern Recognition","Three Advancing White Soldiers"},
+    {"CDLABANDONEDBABY","Pattern Recognition","Abandoned Baby"},
+    {"CDLADVANCEBLOCK","Pattern Recognition","Advance Block"},
+    {"CDLBELTHOLD","Pattern Recognition","Belt-hold"},
+    {"CDLBREAKAWAY","Pattern Recognition","Breakaway"},
+    {"CDLCLOSINGMARUBOZU","Pattern Recognition","Closing Marubozu"},
+    {"CDLCONCEALBABYSWALL","Pattern Recognition","Concealing Baby Swallow"},
+    {"CDLCOUNTERATTACK","Pattern Recognition","Counterattack"},
+    {"CDLDARKCLOUDCOVER","Pattern Recognition","Dark Cloud Cover"},
+    {"CDLDOJI","Pattern Recognition","Doji"},
+    {"CDLDOJISTAR","Pattern Recognition","Doji Star"},
+    {"CDLDRAGONFLYDOJI","Pattern Recognition","Dragonfly Doji"},
+    {"CDLENGULFING","Pattern Recognition","Engulfing Pattern"},
+    {"CDLEVENINGDOJISTAR","Pattern Recognition","Evening Doji Star"},
+    {"CDLEVENINGSTAR","Pattern Recognition","Evening Star"},
+    {"CDLGAPSIDESIDEWHITE","Pattern Recognition","Up/Down-gap side-by-side white lines"},
+    {"CDLGRAVESTONEDOJI","Pattern Recognition","Gravestone Doji"},
+    {"CDLHAMMER","Pattern Recognition","Hammer"},
+    {"CDLHANGINGMAN","Pattern Recognition","Hanging Man"},
+    {"CDLHARAMI","Pattern Recognition","Harami Pattern"},
+    {"CDLHARAMICROSS","Pattern Recognition","Harami Cross Pattern"},
+    {"CDLHIGHWAVE","Pattern Recognition","High-Wave Candle"},
+    {"CDLHIKKAKE","Pattern Recognition","Hikkake Pattern"},
+    {"CDLHIKKAKEMOD","Pattern Recognition","Modified Hikkake Pattern"},
+    {"CDLHOMINGPIGEON","Pattern Recognition","Homing Pigeon"},
+    {"CDLIDENTICAL3CROWS","Pattern Recognition","Identical Three Crows"},
+    {"CDLINNECK","Pattern Recognition","In-Neck Pattern"},
+    {"CDLINVERTEDHAMMER","Pattern Recognition","Inverted Hammer"},
+    {"CDLKICKING","Pattern Recognition","Kicking"},
+    {"CDLKICKINGBYLENGTH","Pattern Recognition","Kicking - bull/bear by longer marubozu"},
+    {"CDLLADDERBOTTOM","Pattern Recognition","Ladder Bottom"},
+    {"CDLLONGLEGGEDDOJI","Pattern Recognition","Long Legged Doji"},
+    {"CDLLONGLINE","Pattern Recognition","Long Line Candle"},
+    {"CDLMARUBOZU","Pattern Recognition","Marubozu"},
+    {"CDLMATCHINGLOW","Pattern Recognition","Matching Low"},
+    {"CDLMATHOLD","Pattern Recognition","Mat Hold"},
+    {"CDLMORNINGDOJISTAR","Pattern Recognition","Morning Doji Star"},
+    {"CDLMORNINGSTAR","Pattern Recognition","Morning Star"},
+    {"CDLONNECK","Pattern Recognition","On-Neck Pattern"},
+    {"CDLPIERCING","Pattern Recognition","Piercing Pattern"},
+    {"CDLRICKSHAWMAN","Pattern Recognition","Rickshaw Man"},
+    {"CDLRISEFALL3METHODS","Pattern Recognition","Rising/Falling Three Methods"},
+    {"CDLSEPARATINGLINES","Pattern Recognition","Separating Lines"},
+    {"CDLSHOOTINGSTAR","Pattern Recognition","Shooting Star"},
+    {"CDLSHORTLINE","Pattern Recognition","Short Line Candle"},
+    {"CDLSPINNINGTOP","Pattern Recognition","Spinning Top"},
+    {"CDLSTALLEDPATTERN","Pattern Recognition","Stalled Pattern"},
+    {"CDLSTICKSANDWICH","Pattern Recognition","Stick Sandwich"},
+    {"CDLTAKURI","Pattern Recognition","Takuri (very long lower shadow)"},
+    {"CDLTASUKIGAP","Pattern Recognition","Tasuki Gap"},
+    {"CDLTHRUSTING","Pattern Recognition","Thrusting Pattern"},
+    {"CDLTRISTAR","Pattern Recognition","Tristar Pattern"},
+    {"CDLUNIQUE3RIVER","Pattern Recognition","Unique 3 River"},
+    {"CDLUPSIDEGAP2CROWS","Pattern Recognition","Upside Gap Two Crows"},
+    {"CDLXSIDEGAP3METHODS","Pattern Recognition","Upside/Downside Gap Three Methods"},
 };
+
+// -----------------------------------------------------------------------
+// Full-indicator list: three typical period variants per numbered type,
+// plus named indicator entries and all CDL patterns.
+// -----------------------------------------------------------------------
+
+std::vector<std::string> default_all_indicators() {
+    std::vector<std::string> out;
+    for (const auto& [base, periods] : kNumVariants) {
+        for (int p : periods) {
+            out.push_back(base + std::to_string(p));
+        }
+    }
+    out.insert(out.end(), kNamedIndicators.begin(), kNamedIndicators.end());
+    for (const auto& m : kIndicatorMetadata) {
+        if (m.name.size() >= 3 && m.name.substr(0, 3) == "CDL") {
+            out.push_back(m.name);
+        }
+    }
+    return out;
+}
 
 const std::vector<IndicatorMeta>& get_indicator_metadata() {
     return kIndicatorMetadata;

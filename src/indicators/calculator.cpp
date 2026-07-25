@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <numeric>
 #include <stdexcept>
 
@@ -174,6 +175,90 @@ std::vector<double> hma(const std::vector<double>& data, int period) {
     }
     for (size_t i = static_cast<size_t>(period + sqrt_per - 1); i < data.size(); ++i) {
         out[i] = wma_sqrt(hull, static_cast<int>(i));
+    }
+    return out;
+}
+
+// Candlestick pattern helpers — dispatch via if/else chain.
+// Some CDL patterns require a penetration parameter (0.3 is the TA-Lib default).
+#define CDL_CALL(func) func(0, sz - 1, o.data(), h.data(), l.data(), c.data(), &beg, &nb, int_out.data())
+#define CDL_CALL_PEN(func) func(0, sz - 1, o.data(), h.data(), l.data(), c.data(), 0.3, &beg, &nb, int_out.data())
+
+static std::vector<double> talib_cdl(const std::vector<double>& o,
+                                     const std::vector<double>& h,
+                                     const std::vector<double>& l,
+                                     const std::vector<double>& c,
+                                     const std::string& type) {
+    if (o.empty()) return {};
+    std::vector<double> out(o.size(), NAN);
+    std::vector<int> int_out(o.size());
+    int beg = 0, nb = 0;
+    int sz = static_cast<int>(o.size());
+         if (type == "CDL2CROWS")          CDL_CALL(TA_CDL2CROWS);
+    else if (type == "CDL3BLACKCROWS")     CDL_CALL(TA_CDL3BLACKCROWS);
+    else if (type == "CDL3INSIDE")         CDL_CALL(TA_CDL3INSIDE);
+    else if (type == "CDL3LINESTRIKE")     CDL_CALL(TA_CDL3LINESTRIKE);
+    else if (type == "CDL3OUTSIDE")        CDL_CALL(TA_CDL3OUTSIDE);
+    else if (type == "CDL3STARSINSOUTH")   CDL_CALL(TA_CDL3STARSINSOUTH);
+    else if (type == "CDL3WHITESOLDIERS")  CDL_CALL(TA_CDL3WHITESOLDIERS);
+    else if (type == "CDLABANDONEDBABY")   CDL_CALL_PEN(TA_CDLABANDONEDBABY);
+    else if (type == "CDLADVANCEBLOCK")    CDL_CALL(TA_CDLADVANCEBLOCK);
+    else if (type == "CDLBELTHOLD")        CDL_CALL(TA_CDLBELTHOLD);
+    else if (type == "CDLBREAKAWAY")       CDL_CALL(TA_CDLBREAKAWAY);
+    else if (type == "CDLCLOSINGMARUBOZU") CDL_CALL(TA_CDLCLOSINGMARUBOZU);
+    else if (type == "CDLCONCEALBABYSWALL") CDL_CALL(TA_CDLCONCEALBABYSWALL);
+    else if (type == "CDLCOUNTERATTACK")   CDL_CALL(TA_CDLCOUNTERATTACK);
+    else if (type == "CDLDARKCLOUDCOVER")  CDL_CALL_PEN(TA_CDLDARKCLOUDCOVER);
+    else if (type == "CDLDOJI")            CDL_CALL(TA_CDLDOJI);
+    else if (type == "CDLDOJISTAR")        CDL_CALL(TA_CDLDOJISTAR);
+    else if (type == "CDLDRAGONFLYDOJI")   CDL_CALL(TA_CDLDRAGONFLYDOJI);
+    else if (type == "CDLENGULFING")       CDL_CALL(TA_CDLENGULFING);
+    else if (type == "CDLEVENINGDOJISTAR") CDL_CALL_PEN(TA_CDLEVENINGDOJISTAR);
+    else if (type == "CDLEVENINGSTAR")     CDL_CALL_PEN(TA_CDLEVENINGSTAR);
+    else if (type == "CDLGAPSIDESIDEWHITE") CDL_CALL(TA_CDLGAPSIDESIDEWHITE);
+    else if (type == "CDLGRAVESTONEDOJI")  CDL_CALL(TA_CDLGRAVESTONEDOJI);
+    else if (type == "CDLHAMMER")          CDL_CALL(TA_CDLHAMMER);
+    else if (type == "CDLHANGINGMAN")      CDL_CALL(TA_CDLHANGINGMAN);
+    else if (type == "CDLHARAMI")          CDL_CALL(TA_CDLHARAMI);
+    else if (type == "CDLHARAMICROSS")     CDL_CALL(TA_CDLHARAMICROSS);
+    else if (type == "CDLHIGHWAVE")        CDL_CALL(TA_CDLHIGHWAVE);
+    else if (type == "CDLHIKKAKE")         CDL_CALL(TA_CDLHIKKAKE);
+    else if (type == "CDLHIKKAKEMOD")      CDL_CALL(TA_CDLHIKKAKEMOD);
+    else if (type == "CDLHOMINGPIGEON")    CDL_CALL(TA_CDLHOMINGPIGEON);
+    else if (type == "CDLIDENTICAL3CROWS") CDL_CALL(TA_CDLIDENTICAL3CROWS);
+    else if (type == "CDLINNECK")          CDL_CALL(TA_CDLINNECK);
+    else if (type == "CDLINVERTEDHAMMER")  CDL_CALL(TA_CDLINVERTEDHAMMER);
+    else if (type == "CDLKICKING")         CDL_CALL(TA_CDLKICKING);
+    else if (type == "CDLKICKINGBYLENGTH") CDL_CALL(TA_CDLKICKINGBYLENGTH);
+    else if (type == "CDLLADDERBOTTOM")    CDL_CALL(TA_CDLLADDERBOTTOM);
+    else if (type == "CDLLONGLEGGEDDOJI")  CDL_CALL(TA_CDLLONGLEGGEDDOJI);
+    else if (type == "CDLLONGLINE")        CDL_CALL(TA_CDLLONGLINE);
+    else if (type == "CDLMARUBOZU")        CDL_CALL(TA_CDLMARUBOZU);
+    else if (type == "CDLMATCHINGLOW")     CDL_CALL(TA_CDLMATCHINGLOW);
+    else if (type == "CDLMATHOLD")         CDL_CALL_PEN(TA_CDLMATHOLD);
+    else if (type == "CDLMORNINGDOJISTAR") CDL_CALL_PEN(TA_CDLMORNINGDOJISTAR);
+    else if (type == "CDLMORNINGSTAR")     CDL_CALL_PEN(TA_CDLMORNINGSTAR);
+    else if (type == "CDLONNECK")          CDL_CALL(TA_CDLONNECK);
+    else if (type == "CDLPIERCING")        CDL_CALL(TA_CDLPIERCING);
+    else if (type == "CDLRICKSHAWMAN")     CDL_CALL(TA_CDLRICKSHAWMAN);
+    else if (type == "CDLRISEFALL3METHODS") CDL_CALL(TA_CDLRISEFALL3METHODS);
+    else if (type == "CDLSEPARATINGLINES") CDL_CALL(TA_CDLSEPARATINGLINES);
+    else if (type == "CDLSHOOTINGSTAR")    CDL_CALL(TA_CDLSHOOTINGSTAR);
+    else if (type == "CDLSHORTLINE")       CDL_CALL(TA_CDLSHORTLINE);
+    else if (type == "CDLSPINNINGTOP")     CDL_CALL(TA_CDLSPINNINGTOP);
+    else if (type == "CDLSTALLEDPATTERN")  CDL_CALL(TA_CDLSTALLEDPATTERN);
+    else if (type == "CDLSTICKSANDWICH")   CDL_CALL(TA_CDLSTICKSANDWICH);
+    else if (type == "CDLTAKURI")          CDL_CALL(TA_CDLTAKURI);
+    else if (type == "CDLTASUKIGAP")       CDL_CALL(TA_CDLTASUKIGAP);
+    else if (type == "CDLTHRUSTING")       CDL_CALL(TA_CDLTHRUSTING);
+    else if (type == "CDLTRISTAR")         CDL_CALL(TA_CDLTRISTAR);
+    else if (type == "CDLUNIQUE3RIVER")    CDL_CALL(TA_CDLUNIQUE3RIVER);
+    else if (type == "CDLUPSIDEGAP2CROWS") CDL_CALL(TA_CDLUPSIDEGAP2CROWS);
+    else if (type == "CDLXSIDEGAP3METHODS") CDL_CALL(TA_CDLXSIDEGAP3METHODS);
+#undef CDL_CALL
+#undef CDL_CALL_PEN
+    for (int i = 0; i < nb && (beg + i) < sz; ++i) {
+        out[beg + i] = static_cast<double>(int_out[i]);
     }
     return out;
 }
@@ -584,6 +669,16 @@ std::vector<IndicatorRow> IndicatorCalculator::compute(const std::vector<OHLCVBa
             TA_PPO(0, size - 1, volumes.data(), spec.period, spec.period2, TA_MAType_EMA, &beg, &nb, out.data());
             const auto v = talib_result(out.data(), beg, nb, size);
             for (int i = 0; i < size; ++i) if (!std::isnan(v[i])) rows[i].values["PVO"] = v[i];
+        }
+
+    // --- Pattern Recognition ---
+    } else if (spec.type.size() >= 3 && spec.type.substr(0, 3) == "CDL") {
+        const auto opens = extract_open(bars);
+        if (!opens.empty()) {
+            const auto v = talib_cdl(opens, highs, lows, closes, spec.type);
+            for (int i = 0; i < size; ++i) {
+                if (!std::isnan(v[i])) rows[i].values[spec.type] = v[i];
+            }
         }
 
     // --- Multi-line indicators ---
