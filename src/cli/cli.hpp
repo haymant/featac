@@ -1,0 +1,23 @@
+#pragma once
+
+#include "models/types.hpp"
+#include "service/indicator_service.hpp"
+
+#include <memory>
+#include <vector>
+
+namespace featac {
+
+struct CliArgs {
+    std::string command;
+    std::vector<std::string> symbols;
+    std::string from;
+    std::string to;
+    std::string interval = "1d";
+    std::vector<std::string> indicators;
+    bool json_output = false;
+};
+
+int run_cli(const CliArgs& args, std::shared_ptr<IndicatorService> service);
+
+}  // namespace featac

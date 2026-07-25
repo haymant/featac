@@ -1,0 +1,122 @@
+#include "api/server.hpp"
+#include "cli/cli.hpp"
+#include "service/indicator_service.hpp"
+#include "util/config.hpp"
+#include "util/logging.hpp"
+
+#include <curl/curl.h>
+#include <cstring>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace {
+
+void print_usage() {
+    std::cout << R"(featac - Technical Indicators Service
+
+Usage:
+  featac serve [--config PATH] [--port PORT]
+  featac indicators SYMBOLS --from DATE --to DATE [options]
+  featac history SYMBOLS --from DATE [--to DATE] [options]
+
+Commands:
+  serve         Start REST API server
+  indicators    Fetch/compute technical indicators
+  history       Fetch raw OHLCV history
+
+Options:
+  --from DATE           Start date (YYYY-MM-DD)
+  --to DATE             End date (YYYY-MM-DD)
+  --interval INTERVAL   Candle interval: 1d, 1h, 15m (default: 1d)
+  --indicators LIST     Comma-separated indicators (default set if omitted)
+  --json                Output JSON instead of table
+  --config PATH         Config file path (default: config/default.json)
+  --port PORT           Override server port
+  -h, --help            Show this help
+)";
+}
+
+featac::CliArgs parse_cli(int argc, char* argv[]) {
+    featac::CliArgs args;
+    if (argc < 2) {
+        throw std::runtime_error("missing command");
+    }
+
+    args.command = argv[1];
+    for (int i = 2; i < argc; ++i) {
+        const std::string arg = argv[i];
+        if (arg == "--from" && i + 1 < argc) {
+            args.from = argv[++i];
+        } else if (arg == "--to" && i + 1 < argc) {
+            args.to = argv[++i];
+        } else if (arg == "--interval" && i + 1 < argc) {
+            args.interval = argv[++i];
+        } else if (arg == "--indicators" && i + 1 < argc) {
+            args.indicators = featac::split_csv(argv[++i]);
+        } else if (arg == "--json") {
+            args.json_output = true;
+        } else if (arg == "-h" || arg == "--help") {
+            print_usage();
+            std::exit(0);
+        } else if (arg[0] != '-') {
+            args.symbols = featac::split_csv(arg);
+        }
+    }
+
+    if (args.command != "serve" && args.to.empty()) {
+        args.to = "2099-12-31";
+    }
+    return args;
+}
+
+}  // namespace
+
+int main(int argc, char* argv[]) {
+    curl_global_init(CURL_GLOBAL_DEFAULT);
+
+    std::string config_path = "config/default.json";
+    int port_override = -1;
+
+    for (int i = 1; i < argc; ++i) {
+        if (std::strcmp(argv[i], "--config") == 0 && i + 1 < argc) {
+            config_path = argv[++i];
+        } else if (std::strcmp(argv[i], "--port") == 0 && i + 1 < argc) {
+            port_override = std::stoi(argv[++i]);
+        } else if (std::strcmp(argv[i], "-h") == 0 || std::strcmp(argv[i], "--help") == 0) {
+            print_usage();
+            curl_global_cleanup();
+            return 0;
+        }
+    }
+
+    auto config = featac::load_config(config_path);
+    if (port_override > 0) config.port = port_override;
+    featac::set_log_level(config.log_level);
+
+    auto service = std::make_shared<featac::IndicatorService>();
+
+    try {
+        const auto args = parse_cli(argc, argv);
+        if (args.command == "serve") {
+            featac::ApiServer server(service, config);
+            server.run();
+        } else {
+            const int rc = featac::run_cli(args, service);
+            curl_global_cleanup();
+            return rc;
+        }
+    } catch (const std::exception& ex) {
+        if (std::string(ex.what()) == "missing command") {
+            print_usage();
+            curl_global_cleanup();
+            return 1;
+        }
+        std::cerr << "Error: " << ex.what() << "\n";
+        curl_global_cleanup();
+        return 1;
+    }
+
+    curl_global_cleanup();
+    return 0;
+}

@@ -1,0 +1,174 @@
+---
+name: featac
+description: >-
+  DuckDB Technical Indicators Service — a C++17 service that computes stock
+  technical indicators (SMA, EMA, RSI, MACD, Bollinger Bands, ATR) from Yahoo
+  Finance data, cached in an in-memory DuckDB database, with REST API and CLI.
+---
+
+# featac — DuckDB Technical Indicators Service
+
+**featac** is a lightweight C++ service for computing financial technical indicators.  
+It fetches OHLCV data from Yahoo Finance, caches it in an in-memory DuckDB database,
+and exposes indicators via both a REST API and a CLI binary.
+
+## Quick Start
+
+### 1. Clone
+
+```bash
+git clone <repo-url> featac
+cd featac
+```
+
+### 2. Install Dependencies (Ubuntu)
+
+```bash
+sudo apt-get update
+sudo apt-get install -y build-essential cmake git curl unzip libcurl4-openssl-dev libssl-dev
+```
+
+### 3. Download pre-built DuckDB (avoids building from source)
+
+Download the DuckDB v1.5.5 static library and source headers (for C++ includes):
+
+```bash
+# Static library
+mkdir -p /tmp/duckdb && cd /tmp/duckdb
+curl -fSL https://github.com/duckdb/duckdb/releases/download/v1.5.5/static-libs-linux-amd64.zip \
+  -o duckdb.zip && unzip duckdb.zip && rm duckdb.zip
+
+# Source tree (needed for C++ headers)
+mkdir -p /tmp/duckdb-src && cd /tmp/duckdb-src
+curl -fSL https://github.com/duckdb/duckdb/archive/refs/tags/v1.5.5.tar.gz \
+  -o duckdb-src.tar.gz && tar xzf duckdb-src.tar.gz && rm duckdb-src.tar.gz
+```
+
+### 4. Build
+
+```bash
+cd /path/to/featac
+cmake -B build -DCMAKE_BUILD_TYPE=Release \
+  -DDUCKDB_DIR=/tmp/duckdb \
+  -DDUCKDB_SRC_DIR=/tmp/duckdb-src/duckdb-1.5.5 \
+  && cmake --build build -j$(nproc)
+```
+
+> **Note:** If you prefer to build DuckDB from source (no pre-built downloads), simply omit the `-DDUCKDB_DIR` and `-DDUCKDB_SRC_DIR` flags — CMake will fetch and build DuckDB automatically via FetchContent (slower, but fully automatic).
+
+### 5. Run via CLI
+
+```bash
+# Get indicators (tabular output)
+./build/featac indicators AAPL,MSFT \
+  --from 2024-01-01 --to 2025-07-01 \
+  --indicators SMA20,RSI14,MACD
+
+# Get indicators as JSON
+./build/featac indicators AAPL \
+  --from 2024-01-01 --to 2025-01-01 \
+  --indicators SMA20,RSI14 --json
+
+# Get raw history
+./build/featac history AAPL --from 2025-01-01 --to 2025-03-01 --interval 1d
+```
+
+### 6. Run REST API Server
+
+```bash
+./build/featac serve --config config/default.json --port 8080
+```
+
+## Environment Variables
+
+| Variable           | Description                                                   |
+|--------------------|---------------------------------------------------------------|
+| `FEATAC_DATA_DIR`  | Directory for persistent Parquet storage. If unset, uses in-memory cache (data lost on restart). Each symbol gets its own Parquet file under `<dir>/historical/` and `<dir>/indicators/`. |
+
+```bash
+# Persistent mode — cache survives restarts, stored as per-symbol Parquet files
+export FEATAC_DATA_DIR=/data/featac
+mkdir -p $FEATAC_DATA_DIR
+./build/featac serve --config config/default.json --port 8080
+```
+
+## Caching Strategy
+
+Data is cached in an in-memory DuckDB database for fast queries. When `FEATAC_DATA_DIR`
+is set, the cache is also persisted to **Parquet files** partitioned by symbol:
+
+```
+$FEATAC_DATA_DIR/
+  historical/       ← per-symbol OHLCV Parquet files
+    AAPL.parquet
+    MSFT.parquet
+  indicators/       ← per-symbol indicator Parquet files
+    AAPL.parquet
+    MSFT.parquet
+  cache_tracking.parquet
+```
+
+On startup, existing Parquet files are loaded into memory. Every write updates the
+corresponding Parquet file, so data survives container restarts.
+
+## Project Structure
+
+```
+src/
+  main.cpp              — Entry point (routes to CLI or server mode)
+  api/server.cpp/hpp    — HTTP API handlers
+  cache/duckdb_manager  — DuckDB cache layer
+  cli/cli.cpp/hpp       — CLI argument parsing and dispatch
+  fetcher/yahoo_client  — Yahoo Finance HTTP client (libcurl)
+  indicators/calculator — Standard TA indicator engine
+  service/indicator_service — Business logic orchestration
+  models/types.cpp/hpp  — Data types and parsing
+  util/                 — Config, logging, helpers
+config/default.json     — Server configuration
+```
+
+## API Endpoints
+
+| Endpoint                     | Method | Description                               |
+|------------------------------|--------|-------------------------------------------|
+| `/api/indicators`            | GET    | Compute/cached indicators for symbols     |
+| `/api/indicators/batch`      | POST   | Batch request for multiple symbols        |
+| `/api/history`               | GET    | Raw OHLCV history                         |
+| `/health`                    | GET    | Health check                              |
+
+**GET `/api/indicators` parameters:**
+
+| Parameter   | Required | Description                                    |
+|-------------|----------|------------------------------------------------|
+| `symbols`   | Yes      | Comma-separated (e.g. `AAPL,MSFT`)            |
+| `from`      | Yes      | Start date `YYYY-MM-DD`                       |
+| `to`        | Yes      | End date `YYYY-MM-DD`                         |
+| `interval`  | No       | `1d`, `1h`, `15m` (default `1d`)             |
+| `indicators`| No       | Comma-separated (default set if omitted)      |
+
+**Supported indicators:** `SMA<N>`, `EMA<N>`, `RSI<N>`, `MACD`, `BOLLINGER<N>`, `ATR<N>`
+
+Default set: `SMA20, EMA50, RSI14, MACD, BOLLINGER20, ATR14`
+
+## Caching Strategy
+
+1. Request arrives → check DuckDB for cached OHLCV (`historical_data` table).
+2. Cache miss → fetch from Yahoo Finance → store in DuckDB.
+3. Check DuckDB for pre-computed indicators (`indicators` table).
+4. Cache miss → compute via indicator engine → store in DuckDB.
+5. Return merged OHLCV + indicator values.
+
+DuckDB is in-memory (`:memory:`) — data is lost on restart.
+
+## Adding a New Indicator
+
+1. Add parsing in `src/models/types.cpp` (`parse_indicator_list()`).
+2. Add computation in `src/indicators/calculator.cpp` (`IndicatorCalculator::compute()`).
+3. Optionally register default in `config/default.json`.
+
+## Docker
+
+```bash
+docker build -f docker/Dockerfile -t featac .
+docker run --rm -p 8080:8080 featac
+```
