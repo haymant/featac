@@ -153,7 +153,7 @@ DuckDB schema:
 
 Cache hits typically respond in **sub-100ms**. By default data lives in memory (`:memory:`) and is lost on restart — suitable for stateless Docker deployments.
 
-Set the `FEATAC_DATA_DIR` environment variable to persist data to disk across restarts using **Parquet files** partitioned by symbol:
+Set the `FEATAC_DATA_DIR` environment variable to persist data to disk across restarts using **Parquet files** partitioned by market → symbol:
 
 ```bash
 # Persist cache to Parquet files under /data/featac/
@@ -162,20 +162,22 @@ mkdir -p $FEATAC_DATA_DIR
 featac serve --config config/default.json
 ```
 
-When `FEATAC_DATA_DIR` is set, each symbol's data is stored in a separate Parquet file:
-
 ```
 $FEATAC_DATA_DIR/
-  historical/
-    AAPL.parquet
-    MSFT.parquet
-    ...
-  indicators/
-    AAPL.parquet
-    MSFT.parquet
-    ...
+  US/
+    historical/AAPL.parquet
+    indicators/AAPL.parquet
+  HK/
+    historical/0700.HK.parquet
+    indicators/0700.HK.parquet
+  symbols.parquet          ← symbol ↔ market registry
+  calendar.parquet         ← (market, interval, timestamp) for all available bars
   cache_tracking.parquet
 ```
+
+Market is auto-detected from the Yahoo Finance symbol suffix (`0700.HK` → HK,
+`600519.SS` → CN, `9988.T` → JP) or defaults to `US` when no suffix is present.
+Override explicitly via `--market` or the API `market` parameter.
 
 On startup, existing Parquet files are loaded into the in-memory DuckDB. On each
 write, the corresponding per-symbol Parquet file is updated. Data survives restarts.

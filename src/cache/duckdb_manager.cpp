@@ -2,6 +2,7 @@
 
 #include "util/logging.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -17,8 +18,7 @@ DuckDBManager::DuckDBManager() : db_(std::make_unique<duckdb::DuckDB>(":memory:"
     if (env && env[0] != '\0') {
         data_dir_ = env;
         persist_ = true;
-        fs::create_directories(data_dir_ + "/historical");
-        fs::create_directories(data_dir_ + "/indicators");
+        fs::create_directories(data_dir_);
         LOG_INFO("Persisting cache to Parquet files in: " + data_dir_);
     } else {
         LOG_DEBUG("Using in-memory DuckDB (set FEATAC_DATA_DIR for Parquet persistence)");
@@ -30,6 +30,22 @@ DuckDBManager::DuckDBManager() : db_(std::make_unique<duckdb::DuckDB>(":memory:"
 }
 
 void DuckDBManager::init_schema() {
+    conn_->Query(R"(
+        CREATE TABLE IF NOT EXISTS symbols (
+            name VARCHAR PRIMARY KEY,
+            market VARCHAR NOT NULL
+        )
+    )");
+
+    conn_->Query(R"(
+        CREATE TABLE IF NOT EXISTS calendar (
+            market VARCHAR NOT NULL,
+            interval VARCHAR NOT NULL,
+            timestamp DATE NOT NULL,
+            PRIMARY KEY (market, interval, timestamp)
+        )
+    )");
+
     conn_->Query(R"(
         CREATE TABLE IF NOT EXISTS historical_data (
             symbol VARCHAR NOT NULL,
@@ -70,46 +86,120 @@ void DuckDBManager::init_schema() {
     )");
 }
 
+// ---------------------------------------------------------------------------
+// Symbol registration
+// ---------------------------------------------------------------------------
+
+void DuckDBManager::register_symbol(const std::string& symbol,
+                                    const std::string& market) {
+    // Normalise market to uppercase for consistent directory names.
+    std::string m = market.empty() ? "US" : market;
+    std::transform(m.begin(), m.end(), m.begin(),
+                   [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+    conn_->Query("INSERT OR REPLACE INTO symbols (name, market) VALUES ('"
+                 + symbol + "', '" + m + "')");
+    if (persist_) {
+        fs::create_directories(data_dir_ + "/" + m + "/historical");
+        fs::create_directories(data_dir_ + "/" + m + "/indicators");
+        persist_symbols();
+    }
+}
+
+std::string DuckDBManager::get_market(const std::string& symbol) const {
+    auto result = conn_->Query("SELECT market FROM symbols WHERE name='" + symbol + "'");
+    if (!result->HasError() && result->RowCount() > 0) {
+        return result->GetValue(0, 0).ToString();
+    }
+    return "US";
+}
+
+// ---------------------------------------------------------------------------
+// Calendar
+// ---------------------------------------------------------------------------
+
+void DuckDBManager::upsert_calendar(const std::string& market,
+                                    const std::string& interval,
+                                    const std::vector<std::string>& timestamps) {
+    conn_->Query("BEGIN TRANSACTION");
+    for (const auto& ts : timestamps) {
+        conn_->Query("INSERT OR REPLACE INTO calendar (market, interval, timestamp) VALUES ('"
+                     + market + "', '" + interval + "', DATE('" + ts + "'))");
+    }
+    conn_->Query("COMMIT");
+    if (persist_) persist_calendar();
+}
+
+// ---------------------------------------------------------------------------
+// Parquet load on startup
+// ---------------------------------------------------------------------------
+
 void DuckDBManager::load_from_parquet() {
-    // Load per-symbol historical Parquet files into the in-memory table.
-    const std::string hist_dir = data_dir_ + "/historical";
-    if (fs::exists(hist_dir)) {
-        for (const auto& entry : fs::directory_iterator(hist_dir)) {
-            if (entry.path().extension() == ".parquet") {
+    if (!fs::exists(data_dir_)) return;
+
+    // Scan {data_dir}/{market}/historical/*.parquet and indicator counterparts.
+    for (const auto& market_entry : fs::directory_iterator(data_dir_)) {
+        if (!market_entry.is_directory()) continue;
+        const std::string market = market_entry.path().filename().string();
+
+        // Historical
+        const fs::path hist_dir = market_entry.path() / "historical";
+        if (fs::exists(hist_dir)) {
+            for (const auto& entry : fs::directory_iterator(hist_dir)) {
+                if (entry.path().extension() != ".parquet") continue;
                 const auto path = entry.path().string();
+                const auto sym = entry.path().stem().string();
+                register_symbol(sym, market);
                 conn_->Query("INSERT INTO historical_data SELECT * FROM read_parquet('" + path + "')");
                 LOG_DEBUG("Loaded historical Parquet: " + path);
             }
         }
-    }
 
-    // Load per-symbol indicator Parquet files.
-    const std::string ind_dir = data_dir_ + "/indicators";
-    if (fs::exists(ind_dir)) {
-        for (const auto& entry : fs::directory_iterator(ind_dir)) {
-            if (entry.path().extension() == ".parquet") {
+        // Indicators
+        const fs::path ind_dir = market_entry.path() / "indicators";
+        if (fs::exists(ind_dir)) {
+            for (const auto& entry : fs::directory_iterator(ind_dir)) {
+                if (entry.path().extension() != ".parquet") continue;
                 const auto path = entry.path().string();
+                const auto sym = entry.path().stem().string();
+                register_symbol(sym, market);
                 conn_->Query("INSERT INTO indicators SELECT * FROM read_parquet('" + path + "')");
                 LOG_DEBUG("Loaded indicators Parquet: " + path);
             }
         }
     }
 
-    // Load cache tracking (single file).
+    // Load cache tracking (single file at root).
     const std::string cache_file = data_dir_ + "/cache_tracking.parquet";
     if (fs::exists(cache_file)) {
         conn_->Query("INSERT INTO cache_tracking SELECT * FROM read_parquet('" + cache_file + "')");
         LOG_DEBUG("Loaded cache_tracking Parquet");
     }
+
+    // Load calendar (single file at root).
+    const std::string cal_file = data_dir_ + "/calendar.parquet";
+    if (fs::exists(cal_file)) {
+        conn_->Query("INSERT INTO calendar SELECT * FROM read_parquet('" + cal_file + "')");
+        LOG_DEBUG("Loaded calendar Parquet");
+    }
+
+    // Load symbols (single file at root).
+    const std::string sym_file = data_dir_ + "/symbols.parquet";
+    if (fs::exists(sym_file)) {
+        conn_->Query("INSERT INTO symbols SELECT * FROM read_parquet('" + sym_file + "')");
+        LOG_DEBUG("Loaded symbols Parquet");
+    }
 }
 
 // ---------------------------------------------------------------------------
-// Persist helpers — export a per-symbol subset to a single Parquet file.
+// Persist helpers — export to {data_dir}/{market}/{type}/{symbol}.parquet.
 // DuckDB's COPY TO refuses to overwrite, so we remove the file first.
 // ---------------------------------------------------------------------------
 
 void DuckDBManager::persist_historical(const std::string& symbol) {
-    const std::string path = data_dir_ + "/historical/" + symbol + ".parquet";
+    const auto market = get_market(symbol);
+    const fs::path dir = fs::path(data_dir_) / market / "historical";
+    fs::create_directories(dir);
+    const std::string path = dir / (symbol + ".parquet");
     std::remove(path.c_str());
     conn_->Query(
         "COPY (SELECT * FROM historical_data WHERE symbol='" + symbol + "') TO '"
@@ -117,7 +207,10 @@ void DuckDBManager::persist_historical(const std::string& symbol) {
 }
 
 void DuckDBManager::persist_indicators(const std::string& symbol) {
-    const std::string path = data_dir_ + "/indicators/" + symbol + ".parquet";
+    const auto market = get_market(symbol);
+    const fs::path dir = fs::path(data_dir_) / market / "indicators";
+    fs::create_directories(dir);
+    const std::string path = dir / (symbol + ".parquet");
     std::remove(path.c_str());
     conn_->Query(
         "COPY (SELECT * FROM indicators WHERE symbol='" + symbol + "') TO '"
@@ -128,6 +221,18 @@ void DuckDBManager::persist_cache_tracking() {
     const std::string path = data_dir_ + "/cache_tracking.parquet";
     std::remove(path.c_str());
     conn_->Query("COPY cache_tracking TO '" + path + "' (FORMAT PARQUET)");
+}
+
+void DuckDBManager::persist_calendar() {
+    const std::string path = data_dir_ + "/calendar.parquet";
+    std::remove(path.c_str());
+    conn_->Query("COPY calendar TO '" + path + "' (FORMAT PARQUET)");
+}
+
+void DuckDBManager::persist_symbols() {
+    const std::string path = data_dir_ + "/symbols.parquet";
+    std::remove(path.c_str());
+    conn_->Query("COPY symbols TO '" + path + "' (FORMAT PARQUET)");
 }
 
 bool DuckDBManager::has_historical_data(const std::string& symbol,
@@ -195,6 +300,11 @@ void DuckDBManager::store_historical_data(const std::string& symbol,
     conn_->Query("COMMIT");
     LOG_DEBUG("Stored " + std::to_string(bars.size()) + " bars for " + symbol);
     if (persist_) persist_historical(symbol);
+    // Update calendar with the bar timestamps.
+    std::vector<std::string> dates;
+    dates.reserve(bars.size());
+    for (const auto& b : bars) dates.push_back(b.date);
+    upsert_calendar(get_market(symbol), interval, dates);
 }
 
 void DuckDBManager::mark_history_cached(const std::string& symbol,
@@ -257,6 +367,11 @@ void DuckDBManager::store_indicators(const std::string& symbol,
     }
     conn_->Query("COMMIT");
     if (persist_) persist_indicators(symbol);
+    // Update calendar.
+    std::vector<std::string> dates;
+    dates.reserve(rows.size());
+    for (const auto& row : rows) dates.push_back(row.date);
+    upsert_calendar(get_market(symbol), interval, dates);
 }
 
 void DuckDBManager::store_all_indicators(const std::string& symbol,
@@ -292,12 +407,17 @@ void DuckDBManager::store_all_indicators(const std::string& symbol,
     }
 
     // Use DuckDB Appender for high-speed bulk insert — bypasses SQL entirely.
-    // Delete existing rows for this symbol/interval first (Appender can't do
-    // INSERT OR REPLACE). For the typical first-time-compute path the table is
-    // empty, so the DELETE is a no-op.
+    // Delete only the indicator rows we are about to recompute so that
+    // previously cached indicators for other specs on the same symbol survive.
+    std::string del_names;
+    for (const auto& [name, _] : name_to_params) {
+        if (!del_names.empty()) del_names += ",";
+        del_names += "'" + name + "'";
+    }
     conn_->Query("BEGIN TRANSACTION");
     conn_->Query("DELETE FROM indicators WHERE symbol = '" + symbol
-                + "' AND interval = '" + interval + "'");
+                + "' AND interval = '" + interval + "'"
+                + " AND indicator_name IN (" + del_names + ")");
     duckdb::Appender appender(*conn_, "main", "indicators");
     for (const auto& row : merged) {
         for (const auto& [name, value] : row.values) {
@@ -316,6 +436,11 @@ void DuckDBManager::store_all_indicators(const std::string& symbol,
     appender.Close();
     conn_->Query("COMMIT");
     if (persist_) persist_indicators(symbol);
+    // Update calendar with the bar timestamps from the merged rows.
+    std::vector<std::string> dates;
+    dates.reserve(merged.size());
+    for (const auto& row : merged) dates.push_back(row.date);
+    upsert_calendar(get_market(symbol), interval, dates);
 }
 
 std::vector<IndicatorRow> DuckDBManager::get_indicators_with_ohlcv(

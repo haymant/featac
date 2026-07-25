@@ -56,12 +56,17 @@ void ApiServer::run() {
             const auto from = get_param(req, "from");
             const auto to = get_param(req, "to");
             const auto interval = get_param(req, "interval", "1d");
+            std::string market = get_param(req, "market");
 
             if (symbols.empty() || from.empty() || to.empty()) {
                 res.status = 400;
                 res.set_content(R"({"error":"symbols, from, and to are required"})",
                                 "application/json");
                 return;
+            }
+
+            for (const auto& sym : symbols) {
+                service_->register_symbol(sym, market.empty() ? detect_market(sym) : market);
             }
 
             auto indicators = split_csv(get_param(req, "indicators"));
@@ -95,12 +100,17 @@ void ApiServer::run() {
             const auto from = get_param(req, "from");
             const auto to = get_param(req, "to");
             const auto interval = get_param(req, "interval", "1d");
+            std::string market = get_param(req, "market");
 
             if (symbols.empty() || from.empty() || to.empty()) {
                 res.status = 400;
                 res.set_content(R"({"error":"symbols, from, and to are required"})",
                                 "application/json");
                 return;
+            }
+
+            for (const auto& sym : symbols) {
+                service_->register_symbol(sym, market.empty() ? detect_market(sym) : market);
             }
 
             const auto results = service_->get_history(symbols, from, to, interval);
@@ -129,6 +139,11 @@ void ApiServer::run() {
             const auto from = body.at("from").get<std::string>();
             const auto to = body.at("to").get<std::string>();
             const auto interval = body.value("interval", "1d");
+            const std::string market = body.value("market", "");
+
+            for (const auto& sym : symbols) {
+                service_->register_symbol(sym, market.empty() ? detect_market(sym) : market);
+            }
 
             std::vector<std::string> indicators;
             if (body.contains("indicators")) {

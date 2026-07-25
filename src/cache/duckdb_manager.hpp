@@ -15,6 +15,17 @@ public:
     DuckDBManager();
     ~DuckDBManager() = default;
 
+    /// Register a symbol with its market (inserts into symbols table, creates
+    /// persist directories). Market defaults to "US" if empty.
+    void register_symbol(const std::string& symbol, const std::string& market);
+
+    /// Look up the market a symbol was registered with. Returns "US" if unknown.
+    std::string get_market(const std::string& symbol) const;
+
+    /// Upsert calendar entries for a given market/interval/timestamps.
+    void upsert_calendar(const std::string& market, const std::string& interval,
+                         const std::vector<std::string>& timestamps);
+
     bool has_historical_data(const std::string& symbol, const std::string& interval,
                              const std::string& from, const std::string& to) const;
 
@@ -64,10 +75,12 @@ private:
     void init_schema();
     void load_from_parquet();
 
-    /// Export in-memory table data for a single symbol to a per-symbol Parquet file.
+    /// Persist helpers — export per-symbol data to {market}/{type}/{symbol}.parquet.
     void persist_historical(const std::string& symbol);
     void persist_indicators(const std::string& symbol);
     void persist_cache_tracking();
+    void persist_calendar();
+    void persist_symbols();
 };
 
 }  // namespace featac

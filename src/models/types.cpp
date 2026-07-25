@@ -118,4 +118,32 @@ std::vector<IndicatorSpec> parse_indicator_list(const std::vector<std::string>& 
     return specs;
 }
 
+std::string detect_market(const std::string& symbol) {
+    // Yahoo Finance suffix convention: SYMBOL.MARKET
+    auto dot = symbol.rfind('.');
+    if (dot != std::string::npos && dot + 1 < symbol.size()) {
+        std::string suffix = symbol.substr(dot + 1);
+        std::transform(suffix.begin(), suffix.end(), suffix.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+        // Known market suffixes
+        if (suffix == "HK") return "HK";
+        if (suffix == "SS" || suffix == "SZ") return "CN";
+        if (suffix == "T") return "JP";
+        if (suffix == "TO") return "CA";
+        if (suffix == "AX") return "AU";
+        if (suffix == "L" || suffix == "LON") return "UK";
+        if (suffix == "DE" || suffix == "F" || suffix == "BE" ||
+            suffix == "HM" || suffix == "MU" || suffix == "SG") return "DE";
+        if (suffix == "PA") return "FR";
+        if (suffix == "MI") return "IT";
+        if (suffix == "MC") return "ES";
+        if (suffix == "CO") return "DK";
+        if (suffix == "ST") return "SE";
+        if (suffix == "OL") return "NO";
+        // Fallback: treat the suffix as the market code directly
+        return suffix;
+    }
+    return "US";
+}
+
 }  // namespace featac

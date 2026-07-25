@@ -83,7 +83,7 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release \
 
 | Variable           | Description                                                   |
 |--------------------|---------------------------------------------------------------|
-| `FEATAC_DATA_DIR`  | Directory for persistent Parquet storage. If unset, uses in-memory cache (data lost on restart). Each symbol gets its own Parquet file under `<dir>/historical/` and `<dir>/indicators/`. |
+| `FEATAC_DATA_DIR`  | Directory for persistent Parquet storage. If unset, uses in-memory cache (data lost on restart). Each symbol gets its own Parquet file under `<market>/historical/` and `<market>/indicators/`. |
 
 ```bash
 # Persistent mode — cache survives restarts, stored as per-symbol Parquet files
@@ -92,19 +92,39 @@ mkdir -p $FEATAC_DATA_DIR
 ./build/featac serve --config config/default.json --port 8080
 ```
 
+## Market & Symbol Auto-Detection
+
+Market is auto-detected from the Yahoo Finance symbol suffix when `--market` is omitted:
+
+| Symbol         | Detected market | Directory |
+|----------------|-----------------|-----------|
+| `AAPL`         | `US` (default)  | `US/`     |
+| `0700.HK`      | `HK`            | `HK/`     |
+| `600519.SS`    | `CN`            | `CN/`     |
+| `9988.T`       | `JP`            | `JP/`     |
+
+Override explicitly with `--market`:
+
+```bash
+# Force US market for all symbols
+./build/featac indicators AAPL --market us --indicators SMA20
+```
+
 ## Caching Strategy
 
 Data is cached in an in-memory DuckDB database for fast queries. When `FEATAC_DATA_DIR`
-is set, the cache is also persisted to **Parquet files** partitioned by symbol:
+is set, the cache is also persisted to **Parquet files** partitioned by market → symbol:
 
 ```
 $FEATAC_DATA_DIR/
-  historical/       ← per-symbol OHLCV Parquet files
-    AAPL.parquet
-    MSFT.parquet
-  indicators/       ← per-symbol indicator Parquet files
-    AAPL.parquet
-    MSFT.parquet
+  US/
+    historical/AAPL.parquet     ← per-symbol OHLCV
+    indicators/AAPL.parquet     ← per-symbol indicators
+  HK/
+    historical/0700.HK.parquet
+    indicators/0700.HK.parquet
+  symbols.parquet               ← symbol ↔ market registry
+  calendar.parquet              ← (market, interval, timestamp) for all available bars
   cache_tracking.parquet
 ```
 

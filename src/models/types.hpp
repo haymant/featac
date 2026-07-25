@@ -55,4 +55,9 @@ struct ServiceConfig {
 std::vector<IndicatorSpec> parse_indicator_list(const std::vector<std::string>& names);
 std::vector<std::string> split_csv(const std::string& value);
 
+/// Infer market from a Yahoo Finance symbol suffix.
+///   "0700.HK" → "HK", "600519.SS" → "CN", "9988.T" → "JP"
+///   No suffix → "US"
+std::string detect_market(const std::string& symbol);
+
 }  // namespace featac

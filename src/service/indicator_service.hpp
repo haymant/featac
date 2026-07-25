@@ -15,6 +15,10 @@ class IndicatorService {
 public:
     IndicatorService();
 
+    void register_symbol(const std::string& symbol, const std::string& market) {
+        cache_->register_symbol(symbol, market);
+    }
+
     std::vector<SymbolResponse> get_indicators(
         const std::vector<std::string>& symbols,
         const std::string& from,

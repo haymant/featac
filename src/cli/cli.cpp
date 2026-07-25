@@ -3,21 +3,31 @@
 #include <iomanip>
 #include <iostream>
 #include <nlohmann/json.hpp>
+#include <unordered_set>
 
 namespace featac {
 
 namespace {
 
-nlohmann::json row_to_json(const IndicatorRow& row) {
+const std::unordered_set<std::string> kOHLCVFields = {
+    "open", "high", "low", "close", "volume", "adjusted_close"
+};
+
+bool is_indicator_field(const std::string& name) {
+    return kOHLCVFields.find(name) == kOHLCVFields.end();
+}
+
+nlohmann::json row_to_json(const IndicatorRow& row, bool indicators_only) {
     nlohmann::json j;
     j["date"] = row.date;
     for (const auto& [key, value] : row.values) {
+        if (indicators_only && !is_indicator_field(key)) continue;
         j[key] = value;
     }
     return j;
 }
 
-void print_table(const SymbolResponse& resp) {
+void print_table(const SymbolResponse& resp, bool indicators_only) {
     std::cout << "Symbol: " << resp.symbol << "  Interval: " << resp.interval
               << "  From: " << resp.from << "  To: " << resp.to << "\n\n";
 
@@ -27,8 +37,16 @@ void print_table(const SymbolResponse& resp) {
     }
 
     std::vector<std::string> columns = {"date"};
-    for (const auto& [key, _] : resp.data.front().values) {
-        columns.push_back(key);
+    // Collect all unique keys across all rows — the first row may not have
+    // indicators that require warmup periods (SMA20, RSI14, etc.).
+    std::unordered_set<std::string> seen;
+    for (const auto& row : resp.data) {
+        for (const auto& [key, _] : row.values) {
+            if (indicators_only && !is_indicator_field(key)) continue;
+            if (seen.insert(key).second) {
+                columns.push_back(key);
+            }
+        }
     }
 
     for (const auto& col : columns) {
@@ -54,6 +72,14 @@ void print_table(const SymbolResponse& resp) {
 
 int run_cli(const CliArgs& args, std::shared_ptr<IndicatorService> service) {
     try {
+        // Register all symbols — auto-detect market from symbol suffix when
+        // no explicit --market was given (market stays at default "US").
+        for (const auto& sym : args.symbols) {
+            std::string m = args.market;
+            if (m.empty()) m = detect_market(sym);
+            service->register_symbol(sym, m);
+        }
+
         std::vector<SymbolResponse> results;
         if (args.command == "indicators") {
             auto indicators = args.indicators;
@@ -69,6 +95,7 @@ int run_cli(const CliArgs& args, std::shared_ptr<IndicatorService> service) {
             return 1;
         }
 
+        const bool indicators_only = (args.command == "indicators");
         if (args.json_output) {
             nlohmann::json out = nlohmann::json::array();
             for (const auto& r : results) {
@@ -79,7 +106,7 @@ int run_cli(const CliArgs& args, std::shared_ptr<IndicatorService> service) {
                 j["to"] = r.to;
                 j["data"] = nlohmann::json::array();
                 for (const auto& row : r.data) {
-                    j["data"].push_back(row_to_json(row));
+                    j["data"].push_back(row_to_json(row, indicators_only));
                 }
                 out.push_back(j);
             }
@@ -90,7 +117,7 @@ int run_cli(const CliArgs& args, std::shared_ptr<IndicatorService> service) {
             }
         } else {
             for (const auto& r : results) {
-                print_table(r);
+                print_table(r, indicators_only);
                 if (&r != &results.back()) std::cout << "\n";
             }
         }

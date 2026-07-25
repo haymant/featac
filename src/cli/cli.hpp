@@ -14,6 +14,7 @@ struct CliArgs {
     std::string from;
     std::string to;
     std::string interval = "1d";
+    std::string market;
     std::vector<std::string> indicators;
     bool json_output = false;
 };

@@ -29,6 +29,7 @@ Options:
   --from DATE           Start date (YYYY-MM-DD)
   --to DATE             End date (YYYY-MM-DD)
   --interval INTERVAL   Candle interval: 1d, 1h, 15m (default: 1d)
+  --market MARKET       Market (US, CN, JP, HK, etc.; default: US)
   --indicators LIST     Comma-separated indicators (default set if omitted)
   --json                Output JSON instead of table
   --config PATH         Config file path (default: config/default.json)
@@ -52,6 +53,8 @@ featac::CliArgs parse_cli(int argc, char* argv[]) {
             args.to = argv[++i];
         } else if (arg == "--interval" && i + 1 < argc) {
             args.interval = argv[++i];
+        } else if (arg == "--market" && i + 1 < argc) {
+            args.market = argv[++i];
         } else if (arg == "--indicators" && i + 1 < argc) {
             args.indicators = featac::split_csv(argv[++i]);
         } else if (arg == "--json") {
