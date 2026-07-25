@@ -166,19 +166,11 @@ config/default.json     — Server configuration
 | `interval`  | No       | `1d`, `1h`, `15m` (default `1d`)             |
 | `indicators`| No       | Comma-separated (default set if omitted)      |
 
-**Supported indicators:** `SMA<N>`, `EMA<N>`, `RSI<N>`, `MACD`, `BOLLINGER<N>`, `ATR<N>`
+**Supported indicators:** `SMA<N>`, `EMA<N>`, `WMA<N>`, `DEMA<N>`, `TEMA<N>`, `TRIMA<N>`, `KAMA<N>`, `T3<N>`, `RSI<N>`, `CCI<N>`, `ATR<N>`, `NATR<N>`, `ROC<N>`, `ROCP<N>`, `ROCR<N>`, `ROCR100<N>`, `CMO<N>`, `MOM<N>`, `TRIX<N>`, `WILLR<N>`, `ADX<N>`, `ADXR<N>`, `DX<N>`, `MINUS_DI<N>`, `MINUS_DM<N>`, `PLUS_DI<N>`, `PLUS_DM<N>`, `MIDPOINT<N>`, `MIDPRICE<N>`, `CMF<N>`, `AROON<N>`, `AROONOSC<N>`, `MFI<N>`, `LINEARREG<N>`, `STDDEV<N>`, `BOLLINGER<N>`, `ACCBANDS<N>`, `MACD`, `MACDEXT`, `MACDFIX`, `STOCH`, `STOCHF`, `STOCHRSI`, `APO`, `PPO`, `PVO`, `ULTOSC`, `SAR`, `SAREXT`, `OBV`, `AD`, `ADOSC`, `BOP`, `TRANGE`, `NVI`, `PVI`, `MAMA`, `HT_TRENDLINE`, `HT_DCPERIOD`, `HT_DCPHASE`, `HT_PHASOR`, `HT_SINE`, `HT_TRENDMODE`
 
 Default set: `SMA20, EMA50, RSI14, MACD, BOLLINGER20, ATR14`
 
-## Caching Strategy
-
-1. Request arrives → check DuckDB for cached OHLCV (`historical_data` table).
-2. Cache miss → fetch from Yahoo Finance → store in DuckDB.
-3. Check DuckDB for pre-computed indicators (`indicators` table).
-4. Cache miss → compute via indicator engine → store in DuckDB.
-5. Return merged OHLCV + indicator values.
-
-DuckDB is in-memory (`:memory:`) — data is lost on restart.
+Run `./build/featac indicators --list` to print the full catalog of 68 indicator types with descriptions.
 
 ## Adding a New Indicator
 

@@ -17,6 +17,7 @@ struct CliArgs {
     std::string market;
     std::vector<std::string> indicators;
     bool json_output = false;
+    bool list_indicators = false;
 };
 
 int run_cli(const CliArgs& args, std::shared_ptr<IndicatorService> service);

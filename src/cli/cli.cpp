@@ -72,6 +72,12 @@ void print_table(const SymbolResponse& resp, bool indicators_only) {
 
 int run_cli(const CliArgs& args, std::shared_ptr<IndicatorService> service) {
     try {
+        // --list: print indicator reference table and exit.
+        if (args.list_indicators) {
+            std::cout << service->list_indicators() << std::flush;
+            return 0;
+        }
+
         // Register all symbols — auto-detect market from symbol suffix when
         // no explicit --market was given (market stays at default "US").
         for (const auto& sym : args.symbols) {
@@ -84,7 +90,7 @@ int run_cli(const CliArgs& args, std::shared_ptr<IndicatorService> service) {
         if (args.command == "indicators") {
             auto indicators = args.indicators;
             if (indicators.empty()) {
-                indicators = {"SMA20", "EMA50", "RSI14", "MACD", "BOLLINGER20", "ATR14"};
+                indicators = default_all_indicators();
             }
             results = service->get_indicators(args.symbols, args.from, args.to,
                                               args.interval, indicators);

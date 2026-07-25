@@ -84,6 +84,20 @@ void DuckDBManager::init_schema() {
             PRIMARY KEY (cache_key, from_date, to_date)
         )
     )");
+
+    // Populate indicator metadata table (static catalog, always fresh).
+    conn_->Query("DROP TABLE IF EXISTS indicator_meta");
+    conn_->Query(R"(
+        CREATE TABLE indicator_meta (
+            name VARCHAR PRIMARY KEY,
+            category VARCHAR NOT NULL,
+            description VARCHAR NOT NULL
+        )
+    )");
+    for (const auto& m : get_indicator_metadata()) {
+        conn_->Query("INSERT OR REPLACE INTO indicator_meta VALUES ('"
+                     + m.name + "', '" + m.category + "', '" + m.description + "')");
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -382,25 +396,36 @@ void DuckDBManager::store_all_indicators(const std::string& symbol,
     // Build a lookup: indicator_name -> params_key for each spec
     std::map<std::string, std::string> name_to_params;
     for (const auto& spec : specs) {
-        // Multi-output indicators store values under derived names (e.g. MACD_LINE)
-        // so also store under the base name for matching
-        if (spec.type == "MACD") {
+        // Multi-output indicators store values under derived names
+        if (spec.type == "MACD" || spec.type == "MACDEXT" || spec.type == "MACDFIX") {
             name_to_params["MACD_LINE"] = spec.params_key;
             name_to_params["MACD_SIGNAL"] = spec.params_key;
             name_to_params["MACD_HIST"] = spec.params_key;
         } else if (spec.type == "STOCH") {
             name_to_params["STOCH_K"] = spec.params_key;
             name_to_params["STOCH_D"] = spec.params_key;
+        } else if (spec.type == "STOCHF") {
+            name_to_params["STOCHF_K"] = spec.params_key;
+            name_to_params["STOCHF_D"] = spec.params_key;
         } else if (spec.type == "STOCHRSI") {
             name_to_params["STOCHRSI_K"] = spec.params_key;
             name_to_params["STOCHRSI_D"] = spec.params_key;
-        } else if (spec.type == "BOLLINGER") {
+        } else if (spec.type == "BOLLINGER" || spec.type == "ACCBANDS") {
             name_to_params[spec.name + "_UPPER"] = spec.params_key;
             name_to_params[spec.name + "_MID"] = spec.params_key;
             name_to_params[spec.name + "_LOWER"] = spec.params_key;
         } else if (spec.type == "AROON") {
             name_to_params["AROON_UP"] = spec.params_key;
             name_to_params["AROON_DOWN"] = spec.params_key;
+        } else if (spec.type == "MAMA") {
+            name_to_params["MAMA"] = spec.params_key;
+            name_to_params["MAMA_FAMA"] = spec.params_key;
+        } else if (spec.type == "HT_PHASOR") {
+            name_to_params["HT_INPHASE"] = spec.params_key;
+            name_to_params["HT_QUADRATURE"] = spec.params_key;
+        } else if (spec.type == "HT_SINE") {
+            name_to_params["HT_SINE"] = spec.params_key;
+            name_to_params["HT_LEADSINE"] = spec.params_key;
         } else {
             name_to_params[spec.name] = spec.params_key;
         }
@@ -495,6 +520,23 @@ std::vector<IndicatorRow> DuckDBManager::get_indicators_with_ohlcv(
         }
     }
     return rows;
+}
+
+std::string DuckDBManager::list_indicators() const {
+    std::lock_guard<std::mutex> lock(mutex_);
+    auto result = conn_->Query(
+        "SELECT name, category, description FROM indicator_meta ORDER BY category, name");
+    if (result->HasError()) return "";
+
+    std::ostringstream md;
+    md << "| Indicator | Category | Description |\n"
+       << "|-----------|----------|-------------|\n";
+    for (idx_t i = 0; i < result->RowCount(); ++i) {
+        md << "| `" << result->GetValue(0, i).ToString() << "` | "
+           << result->GetValue(1, i).ToString() << " | "
+           << result->GetValue(2, i).ToString() << " |\n";
+    }
+    return md.str();
 }
 
 }  // namespace featac

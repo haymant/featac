@@ -19,6 +19,10 @@ public:
         cache_->register_symbol(symbol, market);
     }
 
+    std::string list_indicators() const {
+        return cache_->list_indicators();
+    }
+
     std::vector<SymbolResponse> get_indicators(
         const std::vector<std::string>& symbols,
         const std::string& from,

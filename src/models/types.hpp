@@ -52,6 +52,12 @@ struct ServiceConfig {
     std::string log_level = "info";
 };
 
+struct IndicatorMeta {
+    std::string name;
+    std::string category;
+    std::string description;
+};
+
 std::vector<IndicatorSpec> parse_indicator_list(const std::vector<std::string>& names);
 std::vector<std::string> split_csv(const std::string& value);
 
@@ -59,5 +65,13 @@ std::vector<std::string> split_csv(const std::string& value);
 ///   "0700.HK" → "HK", "600519.SS" → "CN", "9988.T" → "JP"
 ///   No suffix → "US"
 std::string detect_market(const std::string& symbol);
+
+/// Generate the full indicator list: for each numbered type, three typical
+/// period variants; for each named type, one entry.  Used when the user
+/// omits --indicators.
+std::vector<std::string> default_all_indicators();
+
+/// Return metadata (name, category, description) for all supported indicators.
+const std::vector<IndicatorMeta>& get_indicator_metadata();
 
 }  // namespace featac

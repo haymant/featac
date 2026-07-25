@@ -195,6 +195,8 @@ write, the corresponding per-symbol Parquet file is updated. Data survives resta
 
 Default set (when `indicators` is omitted): `SMA20, EMA50, RSI14, MACD, BOLLINGER20, ATR14`
 
+Run `featac indicators --list` to print the full catalog of 68 indicator types with descriptions.
+
 ## How to Add New Indicators
 
 1. **Define parsing** in `src/models/types.cpp` — extend `parse_indicator_list()` to recognize your indicator name pattern.
@@ -214,6 +216,8 @@ Example — adding a 10-period SMA:
     // ...
 }
 ```
+
+Run `featac indicators --list` for the full catalog of all 68 supported indicator types.
 
 ## Development Setup
 

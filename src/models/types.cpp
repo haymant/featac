@@ -33,8 +33,12 @@ std::vector<IndicatorSpec> parse_indicator_list(const std::vector<std::string>& 
     std::vector<IndicatorSpec> specs;
     // Numbered indicators: TYPE followed by period
     static const std::regex numbered(
-        R"((SMA|EMA|WMA|DEMA|TEMA|HMA|KAMA|RSI|CCI|ATR|ROC|CMO|TRIX|)"
-        R"(WILLIAMSR|LINEARREG|STDDEV|BOLLINGER|MFI|AROON)(\d+))",
+        R"((SMA|EMA|WMA|DEMA|TEMA|TRIMA|KAMA|HMA|T3|VWMA|RSI|)"
+        R"(CCI|ATR|NATR|ROC|ROCP|ROCR|ROCR100|CMO|CMOU|TRIX|)"
+        R"(WILLR|WILLIAMSR|LINEARREG|STDDEV|BOLLINGER|ACCBANDS|)"
+        R"(MFI|AROON|AROONOSC|ADX|ADXR|DX|IMI|MOM|)"
+        R"(MINUS_DI|MINUS_DM|PLUS_DI|PLUS_DM|)"
+        R"(MIDPOINT|MIDPRICE|CMF)(\d+))",
         std::regex::icase);
     static const std::regex bollinger_plain(R"(^BOLLINGER$)", std::regex::icase);
 
@@ -46,29 +50,44 @@ std::vector<IndicatorSpec> parse_indicator_list(const std::vector<std::string>& 
         if (std::regex_match(spec.name, match, numbered)) {
             spec.type = upper(match[1].str());
             spec.period = std::stoi(match[2].str());
-            if (spec.type == "BOLLINGER") {
+            if (spec.type == "BOLLINGER" || spec.type == "ACCBANDS") {
                 spec.stddev = 2.0;
             }
         } else if (std::regex_match(spec.name, bollinger_plain)) {
             spec.type = "BOLLINGER";
             spec.period = 20;
             spec.stddev = 2.0;
-        } else if (spec.name == "MACD") {
+        } else if (spec.name == "MACD" || spec.name == "MACDEXT") {
             spec.type = "MACD";
             spec.period = 12;
             spec.period2 = 26;
+            spec.signal = 9;
+        } else if (spec.name == "MACDFIX") {
+            spec.type = "MACDFIX";
             spec.signal = 9;
         } else if (spec.name == "STOCH") {
             spec.type = "STOCH";
             spec.period = 14;
             spec.period2 = 3;
             spec.signal = 3;
+        } else if (spec.name == "STOCHF") {
+            spec.type = "STOCHF";
+            spec.period = 14;
+            spec.period2 = 3;
         } else if (spec.name == "STOCHRSI") {
             spec.type = "STOCHRSI";
             spec.period = 14;
             spec.period2 = 3;
+        } else if (spec.name == "APO") {
+            spec.type = "APO";
+            spec.period = 12;
+            spec.period2 = 26;
         } else if (spec.name == "PPO") {
             spec.type = "PPO";
+            spec.period = 12;
+            spec.period2 = 26;
+        } else if (spec.name == "PVO") {
+            spec.type = "PVO";
             spec.period = 12;
             spec.period2 = 26;
         } else if (spec.name == "ULTOSC") {
@@ -78,6 +97,8 @@ std::vector<IndicatorSpec> parse_indicator_list(const std::vector<std::string>& 
             spec.signal = 28;
         } else if (spec.name == "SAR") {
             spec.type = "SAR";
+        } else if (spec.name == "SAREXT") {
+            spec.type = "SAREXT";
         } else if (spec.name == "OBV") {
             spec.type = "OBV";
         } else if (spec.name == "AD") {
@@ -86,30 +107,66 @@ std::vector<IndicatorSpec> parse_indicator_list(const std::vector<std::string>& 
             spec.type = "ADOSC";
             spec.period = 3;
             spec.period2 = 10;
+        } else if (spec.name == "BOP") {
+            spec.type = "BOP";
+        } else if (spec.name == "TRANGE") {
+            spec.type = "TRANGE";
+        } else if (spec.name == "NVI") {
+            spec.type = "NVI";
+        } else if (spec.name == "PVI") {
+            spec.type = "PVI";
+        } else if (spec.name == "MAMA") {
+            spec.type = "MAMA";
+        } else if (spec.name == "HT_TRENDLINE") {
+            spec.type = "HT_TRENDLINE";
+        } else if (spec.name == "HT_DCPERIOD") {
+            spec.type = "HT_DCPERIOD";
+        } else if (spec.name == "HT_DCPHASE") {
+            spec.type = "HT_DCPHASE";
+        } else if (spec.name == "HT_PHASOR") {
+            spec.type = "HT_PHASOR";
+        } else if (spec.name == "HT_SINE") {
+            spec.type = "HT_SINE";
+        } else if (spec.name == "HT_TRENDMODE") {
+            spec.type = "HT_TRENDMODE";
+        } else if (spec.name == "MA") {
+            spec.type = "MA";
+            spec.period = 30;
         } else {
             continue;
         }
 
         // Build cache key
         spec.params_key = spec.type;
-        if (spec.type == "MACD") {
+        if (spec.type == "MACD" || spec.type == "MACDEXT") {
             spec.params_key += "_12_26_9";
-        } else if (spec.type == "BOLLINGER") {
+        } else if (spec.type == "MACDFIX") {
+            spec.params_key += "_9";
+        } else if (spec.type == "BOLLINGER" || spec.type == "ACCBANDS") {
             spec.params_key += "_" + std::to_string(spec.period) + "_2";
         } else if (spec.type == "STOCH") {
             spec.params_key += "_" + std::to_string(spec.period) + "_" +
                                std::to_string(spec.period2) + "_" + std::to_string(spec.signal);
+        } else if (spec.type == "STOCHF") {
+            spec.params_key += "_" + std::to_string(spec.period) + "_" + std::to_string(spec.period2);
         } else if (spec.type == "STOCHRSI") {
             spec.params_key += "_" + std::to_string(spec.period) + "_" + std::to_string(spec.period2);
-        } else if (spec.type == "PPO") {
+        } else if (spec.type == "APO" || spec.type == "PPO" || spec.type == "PVO") {
             spec.params_key += "_" + std::to_string(spec.period) + "_" + std::to_string(spec.period2);
         } else if (spec.type == "ULTOSC") {
             spec.params_key += "_" + std::to_string(spec.period) + "_" +
                                std::to_string(spec.period2) + "_" + std::to_string(spec.signal);
         } else if (spec.type == "ADOSC") {
             spec.params_key += "_" + std::to_string(spec.period) + "_" + std::to_string(spec.period2);
-        } else if (spec.type == "SAR" || spec.type == "OBV" || spec.type == "AD") {
+        } else if (spec.type == "SAR" || spec.type == "SAREXT" || spec.type == "OBV" ||
+                   spec.type == "AD" || spec.type == "BOP" || spec.type == "TRANGE" ||
+                   spec.type == "NVI" || spec.type == "PVI" || spec.type == "MAMA" ||
+                   spec.type == "HT_TRENDLINE" || spec.type == "HT_DCPERIOD" ||
+                   spec.type == "HT_DCPHASE" || spec.type == "HT_PHASOR" ||
+                   spec.type == "HT_SINE" || spec.type == "HT_TRENDMODE") {
             // no additional params
+        } else if (spec.type == "MA") {
+            spec.params_key += "_" + std::to_string(spec.period);
         } else {
             spec.params_key += "_" + std::to_string(spec.period);
         }
@@ -144,6 +201,164 @@ std::string detect_market(const std::string& symbol) {
         return suffix;
     }
     return "US";
+}
+
+// -----------------------------------------------------------------------
+// Full-indicator list: three typical period variants per numbered type,
+// plus one entry per named type.  Used when --indicators is omitted.
+// -----------------------------------------------------------------------
+
+static const std::vector<std::pair<std::string, std::vector<int>>> kNumVariants = {
+    // Overlap Studies
+    {"SMA",       {5, 20, 50}},
+    {"EMA",       {5, 20, 50}},
+    {"WMA",       {5, 20, 50}},
+    {"DEMA",      {5, 20, 50}},
+    {"TEMA",      {5, 20, 50}},
+    {"TRIMA",     {5, 20, 50}},
+    {"KAMA",      {5, 20, 50}},
+    {"HMA",       {5, 20, 50}},
+    {"T3",        {5, 20, 50}},
+    {"LINEARREG", {5, 14, 20}},
+    {"MIDPOINT",  {5, 14, 20}},
+    {"MIDPRICE",  {5, 14, 20}},
+    // Momentum
+    {"RSI",       {7, 14, 21}},
+    {"CCI",       {14, 20, 50}},
+    {"ROC",       {5, 10, 20}},
+    {"ROCP",      {5, 10, 20}},
+    {"ROCR",      {5, 10, 20}},
+    {"ROCR100",   {5, 10, 20}},
+    {"CMO",       {7, 14, 21}},
+    {"MOM",       {5, 10, 20}},
+    {"TRIX",      {9, 14, 21}},
+    {"WILLR",     {7, 14, 21}},
+    {"ADX",       {7, 14, 21}},
+    {"ADXR",      {7, 14, 21}},
+    {"DX",        {7, 14, 21}},
+    {"MINUS_DI",  {7, 14, 21}},
+    {"MINUS_DM",  {7, 14, 21}},
+    {"PLUS_DI",   {7, 14, 21}},
+    {"PLUS_DM",   {7, 14, 21}},
+    {"AROON",     {14, 20, 25}},
+    {"AROONOSC",  {14, 20, 25}},
+    {"MFI",       {7, 14, 21}},
+    {"IMI",       {7, 14, 21}},
+    // Volatility
+    {"ATR",       {7, 14, 21}},
+    {"NATR",      {7, 14, 21}},
+    {"STDDEV",    {5, 10, 20}},
+    {"BOLLINGER", {20}},
+    {"ACCBANDS",  {20}},
+    // Volume
+    {"CMF",       {7, 14, 21}},
+};
+
+static const std::vector<std::string> kNamedIndicators = {
+    "MACD", "MACDEXT", "MACDFIX",
+    "STOCH", "STOCHF", "STOCHRSI",
+    "APO", "PPO", "PVO", "ULTOSC",
+    "SAR", "SAREXT", "OBV", "AD", "ADOSC",
+    "BOP", "TRANGE", "NVI", "PVI",
+    "MAMA",
+    "HT_TRENDLINE", "HT_DCPERIOD", "HT_DCPHASE",
+    "HT_PHASOR", "HT_SINE", "HT_TRENDMODE",
+};
+
+std::vector<std::string> default_all_indicators() {
+    std::vector<std::string> out;
+    for (const auto& [base, periods] : kNumVariants) {
+        for (int p : periods) {
+            out.push_back(base + std::to_string(p));
+        }
+    }
+    out.insert(out.end(), kNamedIndicators.begin(), kNamedIndicators.end());
+    return out;
+}
+
+// -----------------------------------------------------------------------
+// Indicator metadata table — used to populate the indicator_meta DuckDB
+// table and for the --list CLI output.
+// -----------------------------------------------------------------------
+
+static const std::vector<IndicatorMeta> kIndicatorMetadata = {
+    // ---- Overlap Studies ----
+    {"SMA",    "Overlap Studies",  "Simple Moving Average"},
+    {"EMA",    "Overlap Studies",  "Exponential Moving Average"},
+    {"WMA",    "Overlap Studies",  "Weighted Moving Average"},
+    {"DEMA",   "Overlap Studies",  "Double Exponential Moving Average"},
+    {"TEMA",   "Overlap Studies",  "Triple Exponential Moving Average"},
+    {"TRIMA",  "Overlap Studies",  "Triangular Moving Average"},
+    {"KAMA",   "Overlap Studies",  "Kaufman Adaptive Moving Average"},
+    {"HMA",    "Overlap Studies",  "Hull Moving Average"},
+    {"T3",     "Overlap Studies",  "Triple Exponential Moving Average (T3)"},
+    {"VWMA",   "Overlap Studies",  "Volume Weighted Moving Average (not in TA-Lib 0.6.4)"},
+    {"LINEARREG","Overlap Studies","Linear Regression"},
+    {"MIDPOINT","Overlap Studies", "MidPoint over period"},
+    {"MIDPRICE","Overlap Studies", "Midpoint Price over period"},
+    {"SAR",    "Overlap Studies",  "Parabolic SAR"},
+    {"SAREXT", "Overlap Studies",  "Parabolic SAR - Extended"},
+    {"MA",     "Overlap Studies",  "Moving Average (any MA type)"},
+    {"HT_TRENDLINE","Overlap Studies","Hilbert Transform - Instantaneous Trendline"},
+    {"MAMA",   "Overlap Studies",  "MESA Adaptive Moving Average"},
+    // ---- Cycle Indicators ----
+    {"HT_DCPERIOD","Cycle Indicators","Hilbert Transform - Dominant Cycle Period"},
+    {"HT_DCPHASE","Cycle Indicators","Hilbert Transform - Dominant Cycle Phase"},
+    {"HT_PHASOR","Cycle Indicators","Hilbert Transform - Phasor Components"},
+    {"HT_SINE","Cycle Indicators","Hilbert Transform - SineWave"},
+    {"HT_TRENDMODE","Cycle Indicators","Hilbert Transform - Trend vs Cycle Mode"},
+    // ---- Momentum Indicators ----
+    {"RSI",    "Momentum Indicators","Relative Strength Index"},
+    {"CCI",    "Momentum Indicators","Commodity Channel Index"},
+    {"ROC",    "Momentum Indicators","Rate of Change: (price/prevPrice-1)*100"},
+    {"ROCP",   "Momentum Indicators","Rate of Change Percentage: (price-prevPrice)/prevPrice"},
+    {"ROCR",   "Momentum Indicators","Rate of Change Ratio: price/prevPrice"},
+    {"ROCR100","Momentum Indicators","Rate of Change Ratio 100: (price/prevPrice)*100"},
+    {"CMO",    "Momentum Indicators","Chande Momentum Oscillator"},
+    {"CMOU",   "Momentum Indicators","Chande Momentum Oscillator (Unsmoothed)"},
+    {"MOM",    "Momentum Indicators","Momentum"},
+    {"TRIX",   "Momentum Indicators","1-day ROC of a Triple Smooth EMA"},
+    {"WILLR",  "Momentum Indicators","Williams' %R"},
+    {"ADX",    "Momentum Indicators","Average Directional Movement Index"},
+    {"ADXR",   "Momentum Indicators","Average Directional Movement Index Rating"},
+    {"APO",    "Momentum Indicators","Absolute Price Oscillator"},
+    {"AROON",  "Momentum Indicators","Aroon (up & down)"},
+    {"AROONOSC","Momentum Indicators","Aroon Oscillator"},
+    {"BOP",    "Momentum Indicators","Balance Of Power"},
+    {"DX",     "Momentum Indicators","Directional Movement Index"},
+    {"IMI",    "Momentum Indicators","Intraday Momentum Index"},
+    {"MACD",   "Momentum Indicators","MACD Line, Signal, Histogram (12/26/9)"},
+    {"MACDEXT","Momentum Indicators","MACD with controllable MA type"},
+    {"MACDFIX","Momentum Indicators","MACD Fix 12/26"},
+    {"MFI",    "Momentum Indicators","Money Flow Index"},
+    {"MINUS_DI","Momentum Indicators","Minus Directional Indicator (-DI)"},
+    {"MINUS_DM","Momentum Indicators","Minus Directional Movement (-DM)"},
+    {"PLUS_DI","Momentum Indicators","Plus Directional Indicator (+DI)"},
+    {"PLUS_DM","Momentum Indicators","Plus Directional Movement (+DM)"},
+    {"PPO",    "Momentum Indicators","Percentage Price Oscillator"},
+    {"STOCH",  "Momentum Indicators","Stochastic (%K, %D)"},
+    {"STOCHF", "Momentum Indicators","Stochastic Fast (%K, %D)"},
+    {"STOCHRSI","Momentum Indicators","Stochastic RSI"},
+    {"ULTOSC", "Momentum Indicators","Ultimate Oscillator"},
+    // ---- Volatility Indicators ----
+    {"ATR",    "Volatility Indicators","Average True Range"},
+    {"NATR",   "Volatility Indicators","Normalized Average True Range"},
+    {"TRANGE", "Volatility Indicators","True Range"},
+    {"STDDEV", "Volatility Indicators","Standard Deviation"},
+    {"BOLLINGER","Volatility Indicators","Bollinger Bands (upper, mid, lower)"},
+    {"ACCBANDS","Volatility Indicators","Acceleration Bands (upper, mid, lower)"},
+    // ---- Volume Indicators ----
+    {"AD",     "Volume Indicators","Chaikin A/D Line"},
+    {"ADOSC",  "Volume Indicators","Chaikin A/D Oscillator"},
+    {"CMF",    "Volume Indicators","Chaikin Money Flow"},
+    {"NVI",    "Volume Indicators","Negative Volume Index"},
+    {"OBV",    "Volume Indicators","On Balance Volume"},
+    {"PVI",    "Volume Indicators","Positive Volume Index"},
+    {"PVO",    "Volume Indicators","Percentage Volume Oscillator"},
+};
+
+const std::vector<IndicatorMeta>& get_indicator_metadata() {
+    return kIndicatorMetadata;
 }
 
 }  // namespace featac

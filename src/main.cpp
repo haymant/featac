@@ -32,6 +32,7 @@ Options:
   --market MARKET       Market (US, CN, JP, HK, etc.; default: US)
   --indicators LIST     Comma-separated indicators (default set if omitted)
   --json                Output JSON instead of table
+  --list                List all supported indicators as markdown table
   --config PATH         Config file path (default: config/default.json)
   --port PORT           Override server port
   -h, --help            Show this help
@@ -59,6 +60,8 @@ featac::CliArgs parse_cli(int argc, char* argv[]) {
             args.indicators = featac::split_csv(argv[++i]);
         } else if (arg == "--json") {
             args.json_output = true;
+        } else if (arg == "--list") {
+            args.list_indicators = true;
         } else if (arg == "-h" || arg == "--help") {
             print_usage();
             std::exit(0);

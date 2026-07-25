@@ -65,6 +65,9 @@ public:
         const std::string& from, const std::string& to,
         const std::vector<IndicatorSpec>& specs) const;
 
+    /// Return indicator metadata table formatted as markdown.
+    std::string list_indicators() const;
+
 private:
     mutable std::mutex mutex_;
     std::unique_ptr<duckdb::DuckDB> db_;

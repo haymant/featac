@@ -71,7 +71,7 @@ void ApiServer::run() {
 
             auto indicators = split_csv(get_param(req, "indicators"));
             if (indicators.empty()) {
-                indicators = config_.default_indicators;
+                indicators = default_all_indicators();
             }
 
             const auto results = service_->get_indicators(symbols, from, to, interval, indicators);
@@ -149,7 +149,7 @@ void ApiServer::run() {
             if (body.contains("indicators")) {
                 indicators = body["indicators"].get<std::vector<std::string>>();
             } else {
-                indicators = config_.default_indicators;
+                indicators = default_all_indicators();
             }
 
             const auto results = service_->get_indicators(symbols, from, to, interval, indicators);
