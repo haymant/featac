@@ -17,10 +17,18 @@ public:
 
     /// Register a symbol with its market (inserts into symbols table, creates
     /// persist directories). Market defaults to "US" if empty.
-    void register_symbol(const std::string& symbol, const std::string& market);
+    /// Set persist_parquet=false during bulk load to avoid redundant writes.
+    void register_symbol(const std::string& symbol, const std::string& market,
+                         bool persist_parquet = true);
 
     /// Look up the market a symbol was registered with. Returns "US" if unknown.
     std::string get_market(const std::string& symbol) const;
+
+    /// Delete a symbol and all associated data (historical, indicators, cache).
+    void delete_symbol(const std::string& symbol);
+
+    /// Return all registered symbols as a markdown table.
+    std::string list_all_symbols() const;
 
     /// Upsert calendar entries for a given market/interval/timestamps.
     void upsert_calendar(const std::string& market, const std::string& interval,
@@ -74,9 +82,13 @@ private:
     mutable std::unique_ptr<duckdb::Connection> conn_;
     std::string data_dir_;
     bool persist_ = false;
+    mutable bool data_loaded_ = false;
 
     void init_schema();
-    void load_from_parquet();
+    void load_metadata_from_parquet();
+    void load_data_from_parquet();
+    void load_symbol_data(const std::string& symbol) const;
+    void ensure_data_loaded() const;
 
     /// Persist helpers — export per-symbol data to {market}/{type}/{symbol}.parquet.
     void persist_historical(const std::string& symbol);

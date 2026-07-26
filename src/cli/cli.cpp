@@ -75,11 +75,47 @@ void print_table(const SymbolResponse& resp, bool indicators_only) {
 int run_cli(const CliArgs& args, std::shared_ptr<IndicatorService> service) {
     if (args.quiet) set_log_level("error");
     try {
-        // --list: print indicator reference table and exit.
+        // --list: context-aware — indicators or symbols
         if (args.list_indicators) {
-            std::cout << service->list_indicators() << std::flush;
+            if (args.command == "symbols") {
+                std::cout << service->list_symbols() << std::flush;
+            } else {
+                std::cout << service->list_indicators() << std::flush;
+            }
             return 0;
         }
+
+        // symbols --list / --add / --del
+        if (args.command == "symbols") {
+            if (!args.add_symbols.empty() || !args.del_symbols.empty()) {
+                for (const auto& sym : args.add_symbols) {
+                    std::string m = args.market;
+                    if (m.empty()) m = detect_market(sym);
+                    service->register_symbol(sym, m);
+                    std::cout << "Added: " << sym << " (" << m << ")\n";
+                }
+                for (const auto& sym : args.del_symbols) {
+                    service->delete_symbol(sym);
+                    std::cout << "Deleted: " << sym << "\n";
+                }
+            } else {
+                std::cout << service->list_symbols() << std::flush;
+            }
+            return 0;
+        }
+
+        // Process symbol additions/deletions for any command.
+        for (const auto& sym : args.add_symbols) {
+            std::string m = args.market;
+            if (m.empty()) m = detect_market(sym);
+            service->register_symbol(sym, m);
+            std::cout << "Added: " << sym << " (" << m << ")\n";
+        }
+        for (const auto& sym : args.del_symbols) {
+            service->delete_symbol(sym);
+            std::cout << "Deleted: " << sym << "\n";
+        }
+        if (!args.add_symbols.empty() || !args.del_symbols.empty()) return 0;
 
         // Register all symbols — auto-detect market from symbol suffix when
         // no explicit --market was given (market stays at default "US").
@@ -96,9 +132,10 @@ int run_cli(const CliArgs& args, std::shared_ptr<IndicatorService> service) {
                 indicators = default_all_indicators();
             }
             results = service->get_indicators(args.symbols, args.from, args.to,
-                                              args.interval, indicators);
+                                              args.interval, indicators, args.source);
         } else if (args.command == "history") {
-            results = service->get_history(args.symbols, args.from, args.to, args.interval);
+            results = service->get_history(args.symbols, args.from, args.to,
+                                           args.interval, args.source);
         } else {
             std::cerr << "Unknown command: " << args.command << "\n";
             return 1;

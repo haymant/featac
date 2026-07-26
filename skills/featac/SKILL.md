@@ -71,6 +71,17 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release \
 
 # Get raw history
 ./build/featac history AAPL --from 2025-01-01 --to 2025-03-01 --interval 1d
+
+# Use Alpaca data source
+./build/featac indicators AAPL \
+  --from 2024-01-01 --to 2025-01-01 \
+  --indicators SMA20,RSI14 \
+  --source alpaca
+
+# Symbol registry management
+./build/featac symbols --list
+./build/featac symbols --add AAPL,0700.HK
+./build/featac symbols --del 0700.HK
 ```
 
 ### 6. Run REST API Server
@@ -84,12 +95,21 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release \
 | Variable           | Description                                                   |
 |--------------------|---------------------------------------------------------------|
 | `FEATAC_DATA_DIR`  | Directory for persistent Parquet storage. If unset, uses in-memory cache (data lost on restart). Each symbol gets its own Parquet file under `<market>/historical/` and `<market>/indicators/`. |
+| `ALPACA_API_KEY_ID`  | Alpaca API key ID (required when `--source alpaca`). |
+| `ALPACA_API_SECRET_KEY` | Alpaca API secret key (required when `--source alpaca`). |
 
 ```bash
 # Persistent mode — cache survives restarts, stored as per-symbol Parquet files
-export FEATAC_DATA_DIR=/data/featac
+export FEATAC_DATA_DIR=.data
+# Or read from .env
+# export $(xargs < .env)
 mkdir -p $FEATAC_DATA_DIR
 ./build/featac serve --config config/default.json --port 8080
+
+# Alpaca data source (requires API keys in .env)
+export ALPACA_API_KEY_ID="your_key_id"
+export ALPACA_API_SECRET_KEY="your_secret"
+./build/featac indicators AAPL --from 2024-01-01 --to 2025-01-01 --source alpaca
 ```
 
 ## Market & Symbol Auto-Detection
@@ -140,6 +160,7 @@ src/
   cache/duckdb_manager  — DuckDB cache layer
   cli/cli.cpp/hpp       — CLI argument parsing and dispatch
   fetcher/yahoo_client  — Yahoo Finance HTTP client (libcurl)
+  fetcher/alpaca_client — Alpaca Market Data API client (cpp-httplib)
   indicators/calculator — Standard TA indicator engine
   service/indicator_service — Business logic orchestration
   models/types.cpp/hpp  — Data types and parsing
@@ -164,6 +185,8 @@ config/default.json     — Server configuration
 | `from`      | Yes      | Start date `YYYY-MM-DD`                       |
 | `to`        | Yes      | End date `YYYY-MM-DD`                         |
 | `interval`  | No       | `1d`, `1h`, `15m` (default `1d`)             |
+| `market`    | No       | Market code (auto-detected from symbol suffix)| 
+| `source`    | No       | Data source: `yf` (Yahoo) or `alpaca` (default `yf`) |
 | `indicators`| No       | Comma-separated (default set if omitted)      |
 
 **Supported indicators:** `SMA<N>`, `EMA<N>`, `WMA<N>`, `DEMA<N>`, `TEMA<N>`, `TRIMA<N>`, `KAMA<N>`, `T3<N>`, `RSI<N>`, `CCI<N>`, `ATR<N>`, `NATR<N>`, `ROC<N>`, `ROCP<N>`, `ROCR<N>`, `ROCR100<N>`, `CMO<N>`, `MOM<N>`, `TRIX<N>`, `WILLR<N>`, `ADX<N>`, `ADXR<N>`, `DX<N>`, `MINUS_DI<N>`, `MINUS_DM<N>`, `PLUS_DI<N>`, `PLUS_DM<N>`, `MIDPOINT<N>`, `MIDPRICE<N>`, `CMF<N>`, `AROON<N>`, `AROONOSC<N>`, `MFI<N>`, `LINEARREG<N>`, `STDDEV<N>`, `BOLLINGER<N>`, `ACCBANDS<N>`, `MACD`, `MACDEXT`, `MACDFIX`, `STOCH`, `STOCHF`, `STOCHRSI`, `APO`, `PPO`, `PVO`, `ULTOSC`, `SAR`, `SAREXT`, `OBV`, `AD`, `ADOSC`, `BOP`, `TRANGE`, `NVI`, `PVI`, `MAMA`, `HT_TRENDLINE`, `HT_DCPERIOD`, `HT_DCPHASE`, `HT_PHASOR`, `HT_SINE`, `HT_TRENDMODE`

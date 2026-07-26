@@ -11,20 +11,27 @@ IndicatorService::IndicatorService() : cache_(std::make_shared<DuckDBManager>())
 
 std::vector<OHLCVBar> IndicatorService::ensure_history(
     const std::string& symbol, const std::string& interval,
-    const std::string& from, const std::string& to) {
+    const std::string& from, const std::string& to,
+    const std::string& source) {
     if (cache_->has_historical_data(symbol, interval, from, to)) {
         LOG_DEBUG("Cache hit for history: " + symbol);
         return cache_->get_historical_data(symbol, interval, from, to);
     }
 
     LOG_INFO("Cache miss for history: " + symbol);
-    auto bars = yahoo_.fetch(symbol, interval, from, to);
+
+    std::vector<OHLCVBar> bars;
+    if (source == "alpaca") {
+        bars = alpaca_.fetch(symbol, interval, from, to);
+    } else {
+        bars = yahoo_.fetch(symbol, interval, from, to);
+    }
+
     if (bars.empty()) {
-        throw std::runtime_error("No data returned for symbol: " + symbol);
+        throw std::runtime_error("No data returned for symbol: " + symbol
+                                 + " (source=" + source + ")");
     }
     cache_->store_historical_data(symbol, interval, bars);
-    // Record the user-requested range, not the market-data range,
-    // so holiday boundaries don't trigger re-fetches.
     cache_->mark_history_cached(symbol, interval, from, to);
     return bars;
 }
@@ -67,7 +74,8 @@ std::vector<SymbolResponse> IndicatorService::get_indicators(
     const std::string& from,
     const std::string& to,
     const std::string& interval,
-    const std::vector<std::string>& indicator_names) {
+    const std::vector<std::string>& indicator_names,
+    const std::string& source) {
     const auto specs = parse_indicator_list(indicator_names);
     std::vector<SymbolResponse> responses;
 
@@ -78,7 +86,7 @@ std::vector<SymbolResponse> IndicatorService::get_indicators(
         resp.from = from;
         resp.to = to;
 
-        const auto bars = ensure_history(symbol, interval, from, to);
+        const auto bars = ensure_history(symbol, interval, from, to, source);
         ensure_indicators(symbol, interval, from, to, bars, specs);
         resp.data = cache_->get_indicators_with_ohlcv(symbol, interval, from, to, specs);
         responses.push_back(std::move(resp));
@@ -90,7 +98,8 @@ std::vector<SymbolResponse> IndicatorService::get_history(
     const std::vector<std::string>& symbols,
     const std::string& from,
     const std::string& to,
-    const std::string& interval) {
+    const std::string& interval,
+    const std::string& source) {
     std::vector<SymbolResponse> responses;
 
     for (const auto& symbol : symbols) {
@@ -100,7 +109,7 @@ std::vector<SymbolResponse> IndicatorService::get_history(
         resp.from = from;
         resp.to = to;
 
-        const auto bars = ensure_history(symbol, interval, from, to);
+        const auto bars = ensure_history(symbol, interval, from, to, source);
         for (const auto& bar : bars) {
             IndicatorRow row;
             row.date = bar.date;

@@ -25,7 +25,7 @@ DuckDBManager::DuckDBManager() : db_(std::make_unique<duckdb::DuckDB>(":memory:"
     }
     init_schema();
     if (persist_) {
-        load_from_parquet();
+        load_metadata_from_parquet();
     }
 }
 
@@ -105,14 +105,15 @@ void DuckDBManager::init_schema() {
 // ---------------------------------------------------------------------------
 
 void DuckDBManager::register_symbol(const std::string& symbol,
-                                    const std::string& market) {
+                                    const std::string& market,
+                                    bool persist_parquet) {
     // Normalise market to uppercase for consistent directory names.
     std::string m = market.empty() ? "US" : market;
     std::transform(m.begin(), m.end(), m.begin(),
                    [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
     conn_->Query("INSERT OR REPLACE INTO symbols (name, market) VALUES ('"
                  + symbol + "', '" + m + "')");
-    if (persist_) {
+    if (persist_ && persist_parquet) {
         fs::create_directories(data_dir_ + "/" + m + "/historical");
         fs::create_directories(data_dir_ + "/" + m + "/indicators");
         persist_symbols();
@@ -144,10 +145,69 @@ void DuckDBManager::upsert_calendar(const std::string& market,
 }
 
 // ---------------------------------------------------------------------------
+// Symbol management
+// ---------------------------------------------------------------------------
+
+void DuckDBManager::delete_symbol(const std::string& symbol) {
+    conn_->Query("DELETE FROM historical_data WHERE symbol='" + symbol + "'");
+    conn_->Query("DELETE FROM indicators WHERE symbol='" + symbol + "'");
+    conn_->Query("DELETE FROM cache_tracking WHERE cache_key LIKE '" + symbol + "|%'");
+    conn_->Query("DELETE FROM symbols WHERE name='" + symbol + "'");
+    if (persist_) {
+        // Remove on-disk Parquet files so they aren't re-loaded on restart.
+        auto market = get_market(symbol);
+        std::remove((fs::path(data_dir_) / market / "historical" / (symbol + ".parquet")).c_str());
+        std::remove((fs::path(data_dir_) / market / "indicators" / (symbol + ".parquet")).c_str());
+        persist_cache_tracking();
+        persist_symbols();
+    }
+}
+
+std::string DuckDBManager::list_all_symbols() const {
+    auto result = conn_->Query(
+        "SELECT name, market FROM symbols ORDER BY market, name");
+    if (result->HasError()) return "";
+
+    std::ostringstream md;
+    md << "| Symbol | Market |\n"
+       << "|--------|--------|\n";
+    for (idx_t i = 0; i < result->RowCount(); ++i) {
+        md << "| `" << result->GetValue(0, i).ToString() << "` | "
+           << result->GetValue(1, i).ToString() << " |\n";
+    }
+    return md.str();
+}
+
+// ---------------------------------------------------------------------------
 // Parquet load on startup
 // ---------------------------------------------------------------------------
 
-void DuckDBManager::load_from_parquet() {
+void DuckDBManager::load_metadata_from_parquet() {
+    if (!fs::exists(data_dir_)) return;
+
+    // Load cache tracking (single file at root).
+    const std::string cache_file = data_dir_ + "/cache_tracking.parquet";
+    if (fs::exists(cache_file)) {
+        conn_->Query("INSERT INTO cache_tracking SELECT * FROM read_parquet('" + cache_file + "')");
+        LOG_DEBUG("Loaded cache_tracking Parquet");
+    }
+
+    // Load calendar (single file at root).
+    const std::string cal_file = data_dir_ + "/calendar.parquet";
+    if (fs::exists(cal_file)) {
+        conn_->Query("INSERT INTO calendar SELECT * FROM read_parquet('" + cal_file + "')");
+        LOG_DEBUG("Loaded calendar Parquet");
+    }
+
+    // Load symbols (single file at root).
+    const std::string sym_file = data_dir_ + "/symbols.parquet";
+    if (fs::exists(sym_file)) {
+        conn_->Query("INSERT INTO symbols SELECT * FROM read_parquet('" + sym_file + "')");
+        LOG_DEBUG("Loaded symbols Parquet");
+    }
+}
+
+void DuckDBManager::load_data_from_parquet() {
     if (!fs::exists(data_dir_)) return;
 
     // Scan {data_dir}/{market}/historical/*.parquet and indicator counterparts.
@@ -162,7 +222,7 @@ void DuckDBManager::load_from_parquet() {
                 if (entry.path().extension() != ".parquet") continue;
                 const auto path = entry.path().string();
                 const auto sym = entry.path().stem().string();
-                register_symbol(sym, market);
+                register_symbol(sym, market, false);
                 conn_->Query("INSERT INTO historical_data SELECT * FROM read_parquet('" + path + "')");
                 LOG_DEBUG("Loaded historical Parquet: " + path);
             }
@@ -175,7 +235,7 @@ void DuckDBManager::load_from_parquet() {
                 if (entry.path().extension() != ".parquet") continue;
                 const auto path = entry.path().string();
                 const auto sym = entry.path().stem().string();
-                register_symbol(sym, market);
+                register_symbol(sym, market, false);
                 conn_->Query("INSERT INTO indicators SELECT * FROM read_parquet('" + path + "')");
                 LOG_DEBUG("Loaded indicators Parquet: " + path);
             }
@@ -202,6 +262,9 @@ void DuckDBManager::load_from_parquet() {
         conn_->Query("INSERT INTO symbols SELECT * FROM read_parquet('" + sym_file + "')");
         LOG_DEBUG("Loaded symbols Parquet");
     }
+
+    // Persist the symbol table once after bulk load so all symbols are saved.
+    if (persist_) persist_symbols();
 }
 
 // ---------------------------------------------------------------------------
@@ -249,11 +312,28 @@ void DuckDBManager::persist_symbols() {
     conn_->Query("COPY symbols TO '" + path + "' (FORMAT PARQUET)");
 }
 
+// Lazily load a single symbol's Parquet data on first access.
+void DuckDBManager::load_symbol_data(const std::string& symbol) const {
+    if (!persist_) return;
+    if (data_loaded_) return;  // already bulk-loaded
+    auto market = get_market(symbol);
+
+    const fs::path hist = fs::path(data_dir_) / market / "historical" / (symbol + ".parquet");
+    if (fs::exists(hist)) {
+        conn_->Query("INSERT INTO historical_data SELECT * FROM read_parquet('" + hist.string() + "')");
+    }
+    const fs::path ind = fs::path(data_dir_) / market / "indicators" / (symbol + ".parquet");
+    if (fs::exists(ind)) {
+        conn_->Query("INSERT INTO indicators SELECT * FROM read_parquet('" + ind.string() + "')");
+    }
+}
+
 bool DuckDBManager::has_historical_data(const std::string& symbol,
                                         const std::string& interval,
                                         const std::string& from,
                                         const std::string& to) const {
     std::lock_guard<std::mutex> lock(mutex_);
+    load_symbol_data(symbol);
     std::string key = symbol + "|" + interval + "|history";
     auto result = conn_->Query(
         "SELECT COUNT(*) FROM cache_tracking WHERE cache_key = '" + key + "'"
@@ -266,6 +346,7 @@ std::vector<OHLCVBar> DuckDBManager::get_historical_data(
     const std::string& symbol, const std::string& interval,
     const std::string& from, const std::string& to) const {
     std::lock_guard<std::mutex> lock(mutex_);
+    load_symbol_data(symbol);
     std::ostringstream sql;
     sql << "SELECT CAST(timestamp AS VARCHAR), open, high, low, close, volume, adjusted_close "
         << "FROM historical_data WHERE symbol = '" << symbol
@@ -338,6 +419,7 @@ bool DuckDBManager::has_indicator(const std::string& symbol,
                                   const std::string& to,
                                   const IndicatorSpec& spec) const {
     std::lock_guard<std::mutex> lock(mutex_);
+    load_symbol_data(symbol);
     std::string key = symbol + "|" + interval + "|" + spec.name + "|" + spec.params_key;
     auto result = conn_->Query(
         "SELECT COUNT(*) FROM cache_tracking WHERE cache_key = '" + key + "'"
@@ -473,6 +555,7 @@ std::vector<IndicatorRow> DuckDBManager::get_indicators_with_ohlcv(
     const std::string& from, const std::string& to,
     const std::vector<IndicatorSpec>& specs) const {
     std::lock_guard<std::mutex> lock(mutex_);
+    load_symbol_data(symbol);
 
     std::ostringstream hist_sql;
     hist_sql << "SELECT CAST(timestamp AS VARCHAR), open, high, low, close, volume, adjusted_close "

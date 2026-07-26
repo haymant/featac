@@ -69,12 +69,13 @@ void ApiServer::run() {
                 service_->register_symbol(sym, market.empty() ? detect_market(sym) : market);
             }
 
+            const auto source = get_param(req, "source", "yf");
             auto indicators = split_csv(get_param(req, "indicators"));
             if (indicators.empty()) {
                 indicators = default_all_indicators();
             }
 
-            const auto results = service_->get_indicators(symbols, from, to, interval, indicators);
+            const auto results = service_->get_indicators(symbols, from, to, interval, indicators, source);
             nlohmann::json out = nlohmann::json::array();
             for (const auto& r : results) {
                 out.push_back(response_to_json(r));
@@ -113,7 +114,8 @@ void ApiServer::run() {
                 service_->register_symbol(sym, market.empty() ? detect_market(sym) : market);
             }
 
-            const auto results = service_->get_history(symbols, from, to, interval);
+            const auto source = get_param(req, "source", "yf");
+            const auto results = service_->get_history(symbols, from, to, interval, source);
             if (results.size() == 1) {
                 res.set_content(response_to_json(results[0]).dump(2), "application/json");
             } else {
@@ -145,6 +147,8 @@ void ApiServer::run() {
                 service_->register_symbol(sym, market.empty() ? detect_market(sym) : market);
             }
 
+            const auto source = body.value("source", "yf");
+
             std::vector<std::string> indicators;
             if (body.contains("indicators")) {
                 indicators = body["indicators"].get<std::vector<std::string>>();
@@ -152,7 +156,7 @@ void ApiServer::run() {
                 indicators = default_all_indicators();
             }
 
-            const auto results = service_->get_indicators(symbols, from, to, interval, indicators);
+            const auto results = service_->get_indicators(symbols, from, to, interval, indicators, source);
             nlohmann::json out = nlohmann::json::array();
             for (const auto& r : results) {
                 out.push_back(response_to_json(r));

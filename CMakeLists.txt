@@ -61,6 +61,7 @@ add_executable(featac
     src/main.cpp
     src/api/server.cpp
     src/cache/duckdb_manager.cpp
+    src/fetcher/alpaca_client.cpp
     src/fetcher/yahoo_client.cpp
     src/indicators/calculator.cpp
     src/cli/cli.cpp
@@ -100,10 +101,8 @@ if(DUCKDB_LIBRARY)
         ${TA_LIB_LIBRARY}
         pthread dl
     )
-    find_package(OpenSSL QUIET)
-    if(OpenSSL_FOUND)
-        target_link_libraries(featac PRIVATE OpenSSL::SSL OpenSSL::Crypto)
-    endif()
+    find_package(OpenSSL REQUIRED)
+    target_link_libraries(featac PRIVATE OpenSSL::SSL OpenSSL::Crypto)
 else()
     # DuckDB from FetchContent: use the cmake target directly
     target_link_libraries(featac PRIVATE
@@ -112,6 +111,7 @@ else()
         CURL::libcurl
         Threads::Threads
         ${TA_LIB_LIBRARY}
+        OpenSSL::SSL OpenSSL::Crypto
     )
 endif()
 

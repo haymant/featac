@@ -20,6 +20,10 @@ struct CliArgs {
     bool csv_output = false;
     bool quiet = false;
     bool list_indicators = false;
+    bool list_symbols = false;
+    std::vector<std::string> add_symbols;
+    std::vector<std::string> del_symbols;
+    std::string source = "yf";
     int target_days = 0;   // forward-return window for ML target, 0 = none
 };
 

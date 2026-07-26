@@ -19,22 +19,29 @@ Usage:
   featac serve [--config PATH] [--port PORT]
   featac indicators SYMBOLS --from DATE --to DATE [options]
   featac history SYMBOLS --from DATE [--to DATE] [options]
+  featac symbols --list
+  featac symbols --add SYMBOLS
+  featac symbols --del SYMBOLS
 
 Commands:
   serve         Start REST API server
   indicators    Fetch/compute technical indicators
   history       Fetch raw OHLCV history
+  symbols       Manage symbol registry
 
 Options:
   --from DATE           Start date (YYYY-MM-DD)
   --to DATE             End date (YYYY-MM-DD)
   --interval INTERVAL   Candle interval: 1d, 1h, 15m (default: 1d)
-  --market MARKET       Market (US, CN, JP, HK, etc.; default: US)
+  --market MARKET       Market (US, CN, JP, HK, etc.; default: auto-detect)
+  --source SOURCE       Data source: yf (Yahoo) or alpaca (default: yf)
   --indicators LIST     Comma-separated indicators (default set if omitted)
   --json                Output JSON instead of table
   --csv                 Output CSV with header (ML-ready, combine with --target)
   --target DAYS         Add forward-return target column (e.g. --target 1 for next-day return)
   --list                List all supported indicators as markdown table
+  --add SYMBOLS         Comma-separated symbols to add to registry
+  --del SYMBOLS         Comma-separated symbols to delete from registry
   --quiet               Suppress log output (only emit requested data)
   --config PATH         Config file path (default: config/default.json)
   --port PORT           Override server port
@@ -69,8 +76,14 @@ featac::CliArgs parse_cli(int argc, char* argv[]) {
             args.target_days = std::stoi(argv[++i]);
         } else if (arg == "--quiet") {
             args.quiet = true;
+        } else if (arg == "--source" && i + 1 < argc) {
+            args.source = argv[++i];
         } else if (arg == "--list") {
             args.list_indicators = true;
+        } else if (arg == "--add" && i + 1 < argc) {
+            args.add_symbols = featac::split_csv(argv[++i]);
+        } else if (arg == "--del" && i + 1 < argc) {
+            args.del_symbols = featac::split_csv(argv[++i]);
         } else if (arg == "-h" || arg == "--help") {
             print_usage();
             std::exit(0);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "cache/duckdb_manager.hpp"
+#include "fetcher/alpaca_client.hpp"
 #include "fetcher/yahoo_client.hpp"
 #include "indicators/calculator.hpp"
 #include "models/types.hpp"
@@ -19,6 +20,14 @@ public:
         cache_->register_symbol(symbol, market);
     }
 
+    void delete_symbol(const std::string& symbol) {
+        cache_->delete_symbol(symbol);
+    }
+
+    std::string list_symbols() const {
+        return cache_->list_all_symbols();
+    }
+
     std::string list_indicators() const {
         return cache_->list_indicators();
     }
@@ -28,22 +37,26 @@ public:
         const std::string& from,
         const std::string& to,
         const std::string& interval,
-        const std::vector<std::string>& indicator_names);
+        const std::vector<std::string>& indicator_names,
+        const std::string& source = "yf");
 
     std::vector<SymbolResponse> get_history(
         const std::vector<std::string>& symbols,
         const std::string& from,
         const std::string& to,
-        const std::string& interval);
+        const std::string& interval,
+        const std::string& source = "yf");
 
 private:
     std::shared_ptr<DuckDBManager> cache_;
     YahooClient yahoo_;
+    AlpacaClient alpaca_;
 
     std::vector<OHLCVBar> ensure_history(const std::string& symbol,
                                          const std::string& interval,
                                          const std::string& from,
-                                         const std::string& to);
+                                         const std::string& to,
+                                         const std::string& source);
 
     void ensure_indicators(const std::string& symbol,
                            const std::string& interval,
