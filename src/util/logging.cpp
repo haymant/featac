@@ -49,13 +49,13 @@ void log_json(LogLevel level, const std::string& message,
         << '.' << std::setfill('0') << std::setw(3) << ms.count() << 'Z';
 
     std::lock_guard<std::mutex> lock(g_log_mutex);
-    std::cout << "{\"timestamp\":\"" << oss.str()
+    std::cerr << "{\"timestamp\":\"" << oss.str()
               << "\",\"level\":\"" << level_str(level)
               << "\",\"message\":\"" << message << '"';
     if (!key.empty()) {
-        std::cout << ",\"" << key << "\":\"" << value << '"';
+        std::cerr << ",\"" << key << "\":\"" << value << '"';
     }
-    std::cout << '}' << std::endl;
+    std::cerr << '}' << std::endl;
 }
 
 }  // namespace featac

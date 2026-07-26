@@ -32,7 +32,10 @@ Options:
   --market MARKET       Market (US, CN, JP, HK, etc.; default: US)
   --indicators LIST     Comma-separated indicators (default set if omitted)
   --json                Output JSON instead of table
+  --csv                 Output CSV with header (ML-ready, combine with --target)
+  --target DAYS         Add forward-return target column (e.g. --target 1 for next-day return)
   --list                List all supported indicators as markdown table
+  --quiet               Suppress log output (only emit requested data)
   --config PATH         Config file path (default: config/default.json)
   --port PORT           Override server port
   -h, --help            Show this help
@@ -60,6 +63,12 @@ featac::CliArgs parse_cli(int argc, char* argv[]) {
             args.indicators = featac::split_csv(argv[++i]);
         } else if (arg == "--json") {
             args.json_output = true;
+        } else if (arg == "--csv") {
+            args.csv_output = true;
+        } else if (arg == "--target" && i + 1 < argc) {
+            args.target_days = std::stoi(argv[++i]);
+        } else if (arg == "--quiet") {
+            args.quiet = true;
         } else if (arg == "--list") {
             args.list_indicators = true;
         } else if (arg == "-h" || arg == "--help") {

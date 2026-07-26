@@ -1,5 +1,7 @@
 #include "cli/cli.hpp"
 
+#include "util/logging.hpp"
+
 #include <iomanip>
 #include <iostream>
 #include <nlohmann/json.hpp>
@@ -71,6 +73,7 @@ void print_table(const SymbolResponse& resp, bool indicators_only) {
 }  // namespace
 
 int run_cli(const CliArgs& args, std::shared_ptr<IndicatorService> service) {
+    if (args.quiet) set_log_level("error");
     try {
         // --list: print indicator reference table and exit.
         if (args.list_indicators) {
@@ -120,6 +123,64 @@ int run_cli(const CliArgs& args, std::shared_ptr<IndicatorService> service) {
                 std::cout << out[0].dump(2) << "\n";
             } else {
                 std::cout << out.dump(2) << "\n";
+            }
+        } else if (args.csv_output && !results.empty()) {
+            // CSV output with optional forward-return target.
+            for (const auto& r : results) {
+                const auto& data = r.data;
+                if (data.empty()) continue;
+
+                // Collect columns excluding OHLCV when in indicators mode.
+                std::vector<std::string> cols = {"date"};
+                if (indicators_only) {
+                    std::unordered_set<std::string> seen;
+                    for (const auto& row : data) {
+                        for (const auto& [k, _] : row.values) {
+                            if (is_indicator_field(k) && seen.insert(k).second)
+                                cols.push_back(k);
+                        }
+                    }
+                } else {
+                    for (const auto& [k, _] : data.front().values)
+                        cols.push_back(k);
+                }
+                if (args.target_days > 0) {
+                    cols.push_back("target_" + std::to_string(args.target_days) + "d");
+                }
+
+                // Header
+                for (size_t i = 0; i < cols.size(); ++i) {
+                    if (i) std::cout << ",";
+                    std::cout << cols[i];
+                }
+                std::cout << "\n";
+
+                // Rows
+                for (size_t r_idx = 0; r_idx < data.size(); ++r_idx) {
+                    const auto& row = data[r_idx];
+                    std::cout << row.date;
+                    for (size_t c = 1; c < cols.size(); ++c) {
+                        std::cout << ",";
+                        auto it = row.values.find(cols[c]);
+                        if (it != row.values.end()) {
+                            std::cout << std::fixed << std::setprecision(8) << it->second;
+                        }
+                    }
+                    // Target: forward return
+                    if (args.target_days > 0) {
+                        std::cout << ",";
+                        auto close_it = row.values.find("close");
+                        size_t fwd = r_idx + static_cast<size_t>(args.target_days);
+                        if (fwd < data.size() && close_it != row.values.end()) {
+                            auto fwd_close = data[fwd].values.find("close");
+                            if (fwd_close != data[fwd].values.end() && close_it->second != 0.0) {
+                                double ret = (fwd_close->second - close_it->second) / close_it->second;
+                                std::cout << std::fixed << std::setprecision(8) << ret;
+                            }
+                        }
+                    }
+                    std::cout << "\n";
+                }
             }
         } else {
             for (const auto& r : results) {
