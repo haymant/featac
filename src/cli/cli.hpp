@@ -20,6 +20,7 @@ struct CliArgs {
     bool csv_output = false;
     bool quiet = false;
     bool list_indicators = false;
+    bool refresh = false;
     bool list_symbols = false;
     std::vector<std::string> add_symbols;
     std::vector<std::string> del_symbols;

@@ -30,6 +30,12 @@ public:
     /// Return all registered symbols as a markdown table.
     std::string list_all_symbols() const;
 
+    /// Return all symbol names. Used by --refresh.
+    std::vector<std::string> get_all_symbols() const;
+
+    /// Return the last fetch date for a symbol, or empty string.
+    std::string get_last_fetch_date(const std::string& symbol) const;
+
     /// Upsert calendar entries for a given market/interval/timestamps.
     void upsert_calendar(const std::string& market, const std::string& interval,
                          const std::vector<std::string>& timestamps);

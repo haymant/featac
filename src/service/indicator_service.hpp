@@ -28,6 +28,14 @@ public:
         return cache_->list_all_symbols();
     }
 
+    std::vector<std::string> get_all_symbols() const {
+        return cache_->get_all_symbols();
+    }
+
+    std::string get_last_fetch_date(const std::string& symbol) const {
+        return cache_->get_last_fetch_date(symbol);
+    }
+
     std::string list_indicators() const {
         return cache_->list_indicators();
     }

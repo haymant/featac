@@ -33,9 +33,12 @@ void DuckDBManager::init_schema() {
     conn_->Query(R"(
         CREATE TABLE IF NOT EXISTS symbols (
             name VARCHAR PRIMARY KEY,
-            market VARCHAR NOT NULL
+            market VARCHAR NOT NULL,
+            last_fetch_date DATE
         )
     )");
+    // Add the column if it doesn't exist (migration for existing DBs).
+    conn_->Query("ALTER TABLE symbols ADD COLUMN IF NOT EXISTS last_fetch_date DATE");
 
     conn_->Query(R"(
         CREATE TABLE IF NOT EXISTS calendar (
@@ -111,8 +114,9 @@ void DuckDBManager::register_symbol(const std::string& symbol,
     std::string m = market.empty() ? "US" : market;
     std::transform(m.begin(), m.end(), m.begin(),
                    [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-    conn_->Query("INSERT OR REPLACE INTO symbols (name, market) VALUES ('"
-                 + symbol + "', '" + m + "')");
+    conn_->Query("INSERT OR REPLACE INTO symbols (name, market, last_fetch_date) VALUES ('"
+                 + symbol + "', '" + m + "', "
+                 + "(SELECT last_fetch_date FROM symbols WHERE name='" + symbol + "'))");
     if (persist_ && persist_parquet) {
         fs::create_directories(data_dir_ + "/" + m + "/historical");
         fs::create_directories(data_dir_ + "/" + m + "/indicators");
@@ -165,17 +169,43 @@ void DuckDBManager::delete_symbol(const std::string& symbol) {
 
 std::string DuckDBManager::list_all_symbols() const {
     auto result = conn_->Query(
-        "SELECT name, market FROM symbols ORDER BY market, name");
+        "SELECT name, market, last_fetch_date FROM symbols ORDER BY market, name");
     if (result->HasError()) return "";
 
     std::ostringstream md;
-    md << "| Symbol | Market |\n"
-       << "|--------|--------|\n";
+    md << "| Symbol | Market | Last Fetch |\n"
+       << "|--------|--------|------------|\n";
     for (idx_t i = 0; i < result->RowCount(); ++i) {
         md << "| `" << result->GetValue(0, i).ToString() << "` | "
-           << result->GetValue(1, i).ToString() << " |\n";
+           << result->GetValue(1, i).ToString() << " | ";
+        auto lfd = result->GetValue(2, i);
+        if (!lfd.IsNull())
+            md << lfd.ToString().substr(0, 10);
+        md << " |\n";
     }
     return md.str();
+}
+
+std::vector<std::string> DuckDBManager::get_all_symbols() const {
+    auto result = conn_->Query("SELECT name FROM symbols ORDER BY name");
+    std::vector<std::string> syms;
+    if (!result->HasError()) {
+        for (idx_t i = 0; i < result->RowCount(); ++i)
+            syms.push_back(result->GetValue(0, i).ToString());
+    }
+    return syms;
+}
+
+std::string DuckDBManager::get_last_fetch_date(const std::string& symbol) const {
+    auto result = conn_->Query(
+        "SELECT last_fetch_date FROM symbols WHERE name='" + symbol + "'");
+    if (!result->HasError() && result->RowCount() > 0) {
+        auto val = result->GetValue(0, 0);
+        if (!val.IsNull()) {
+            return val.ToString().substr(0, 10);
+        }
+    }
+    return "";
 }
 
 // ---------------------------------------------------------------------------
@@ -199,10 +229,20 @@ void DuckDBManager::load_metadata_from_parquet() {
         LOG_DEBUG("Loaded calendar Parquet");
     }
 
-    // Load symbols (single file at root).
+    // Load symbols (single file at root). Handle schema migration:
+    // old Parquet has (name, market), current schema adds last_fetch_date.
     const std::string sym_file = data_dir_ + "/symbols.parquet";
     if (fs::exists(sym_file)) {
-        conn_->Query("INSERT INTO symbols SELECT * FROM read_parquet('" + sym_file + "')");
+        auto col_count = conn_->Query(
+            "SELECT COUNT(*) FROM parquet_schema('" + sym_file + "')"
+            " WHERE name != '__index_level_0__'");
+        bool old_format = col_count->RowCount() > 0
+            && col_count->GetValue(0, 0).GetValue<int64_t>() == 2;
+        if (old_format) {
+            conn_->Query("INSERT INTO symbols (name, market) SELECT name, market FROM read_parquet('" + sym_file + "')");
+        } else {
+            conn_->Query("INSERT INTO symbols SELECT * FROM read_parquet('" + sym_file + "')");
+        }
         LOG_DEBUG("Loaded symbols Parquet");
     }
 }
@@ -256,10 +296,19 @@ void DuckDBManager::load_data_from_parquet() {
         LOG_DEBUG("Loaded calendar Parquet");
     }
 
-    // Load symbols (single file at root).
+    // Load symbols (single file at root). Handle schema migration.
     const std::string sym_file = data_dir_ + "/symbols.parquet";
     if (fs::exists(sym_file)) {
-        conn_->Query("INSERT INTO symbols SELECT * FROM read_parquet('" + sym_file + "')");
+        auto col_count = conn_->Query(
+            "SELECT COUNT(*) FROM parquet_schema('" + sym_file + "')"
+            " WHERE name != '__index_level_0__'");
+        bool old_format = col_count->RowCount() > 0
+            && col_count->GetValue(0, 0).GetValue<int64_t>() == 2;
+        if (old_format) {
+            conn_->Query("INSERT INTO symbols (name, market) SELECT name, market FROM read_parquet('" + sym_file + "')");
+        } else {
+            conn_->Query("INSERT INTO symbols SELECT * FROM read_parquet('" + sym_file + "')");
+        }
         LOG_DEBUG("Loaded symbols Parquet");
     }
 
@@ -394,7 +443,15 @@ void DuckDBManager::store_historical_data(const std::string& symbol,
     }
     conn_->Query("COMMIT");
     LOG_DEBUG("Stored " + std::to_string(bars.size()) + " bars for " + symbol);
-    if (persist_) persist_historical(symbol);
+    // Update last_fetch_date and persist.
+    if (!bars.empty()) {
+        conn_->Query("UPDATE symbols SET last_fetch_date = DATE('" + bars.back().date
+                     + "') WHERE name='" + symbol + "'");
+    }
+    if (persist_) {
+        persist_historical(symbol);
+        persist_symbols();
+    }
     // Update calendar with the bar timestamps.
     std::vector<std::string> dates;
     dates.reserve(bars.size());

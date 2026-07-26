@@ -39,6 +39,7 @@ Options:
   --json                Output JSON instead of table
   --csv                 Output CSV with header (ML-ready, combine with --target)
   --target DAYS         Add forward-return target column (e.g. --target 1 for next-day return)
+  --refresh             Iterate all symbols and fetch missing data since last_fetch_date
   --list                List all supported indicators as markdown table
   --add SYMBOLS         Comma-separated symbols to add to registry
   --del SYMBOLS         Comma-separated symbols to delete from registry
@@ -76,6 +77,8 @@ featac::CliArgs parse_cli(int argc, char* argv[]) {
             args.target_days = std::stoi(argv[++i]);
         } else if (arg == "--quiet") {
             args.quiet = true;
+        } else if (arg == "--refresh") {
+            args.refresh = true;
         } else if (arg == "--source" && i + 1 < argc) {
             args.source = argv[++i];
         } else if (arg == "--list") {

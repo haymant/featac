@@ -2,6 +2,7 @@
 
 #include "util/logging.hpp"
 
+#include <ctime>
 #include <iomanip>
 #include <iostream>
 #include <nlohmann/json.hpp>
@@ -81,6 +82,42 @@ int run_cli(const CliArgs& args, std::shared_ptr<IndicatorService> service) {
                 std::cout << service->list_symbols() << std::flush;
             } else {
                 std::cout << service->list_indicators() << std::flush;
+            }
+            return 0;
+        }
+
+        // --refresh: iterate all symbols, fetch missing data since last_fetch_date
+        if (args.refresh) {
+            auto all_syms = service->get_all_symbols();
+            if (all_syms.empty()) {
+                std::cerr << "No symbols in registry. Use 'symbols --add' first.\n";
+                return 1;
+            }
+            // Determine fetch range: from max(last_fetch_date, 10 years ago) to today
+            time_t now = std::time(nullptr);
+            char today_buf[11];
+            std::strftime(today_buf, sizeof(today_buf), "%Y-%m-%d", std::gmtime(&now));
+            std::string today(today_buf);
+
+            for (const auto& sym : all_syms) {
+                std::string from = service->get_last_fetch_date(sym);
+                if (from.empty()) {
+                    // No last fetch — default to 10 years back
+                    std::time_t ten_years = now - 10LL * 365 * 24 * 3600;
+                    char buf[11];
+                    std::strftime(buf, sizeof(buf), "%Y-%m-%d", std::gmtime(&ten_years));
+                    from = buf;
+                } else {
+                    // Fetch from the day after last_fetch_date
+                    from = from;
+                }
+                std::cout << "Refreshing " << sym << " from " << from << " to " << today << "\n";
+                auto indicators = default_all_indicators();
+                try {
+                    service->get_indicators({sym}, from, today, "1d", indicators, args.source);
+                } catch (const std::exception& ex) {
+                    std::cerr << "  Error: " << ex.what() << "\n";
+                }
             }
             return 0;
         }

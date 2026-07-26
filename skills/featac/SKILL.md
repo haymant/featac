@@ -79,9 +79,15 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release \
   --source alpaca
 
 # Symbol registry management
-./build/featac symbols --list
-./build/featac symbols --add AAPL,0700.HK
-./build/featac symbols --del 0700.HK
+./build/featac symbols --list                     # See registered symbols + last fetch date
+./build/featac symbols --add AAPL,0700.HK         # Register symbols (auto-detect market)
+./build/featac symbols --del 0700.HK              # Remove symbol + its Parquet files
+
+# Refresh all symbols — fetches only data since last fetch date
+./build/featac indicators --refresh
+
+# Refresh specific symbol since last fetch
+./build/featac indicators AAPL --refresh
 ```
 
 ### 6. Run REST API Server
@@ -143,13 +149,16 @@ $FEATAC_DATA_DIR/
   HK/
     historical/0700.HK.parquet
     indicators/0700.HK.parquet
-  symbols.parquet               ← symbol ↔ market registry
+  symbols.parquet               ← symbol ↔ market registry with last_fetch_date
   calendar.parquet              ← (market, interval, timestamp) for all available bars
   cache_tracking.parquet
 ```
 
 On startup, existing Parquet files are loaded into memory. Every write updates the
 corresponding Parquet file, so data survives container restarts.
+
+Use `--refresh` to fetch only data since the last fetch date for all registered symbols
+(rather than re-fetching the full history):
 
 ## Project Structure
 
