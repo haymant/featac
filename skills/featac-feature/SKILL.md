@@ -1,9 +1,9 @@
 ---
-name: featac
+name: featac-feature
 description: >-
   DuckDB Technical Indicators Service — a C++17 service that computes stock
-  technical indicators (SMA, EMA, RSI, MACD, Bollinger Bands, ATR) from Yahoo
-  Finance data, cached in an in-memory DuckDB database, with REST API and CLI.
+  technical indicators/features (SMA, EMA, RSI, MACD, Bollinger Bands, ATR) from Yahoo/Alpaca
+  Finance data, cached in an in-memory/parquet DuckDB database, with REST API and CLI.
 ---
 
 # featac — DuckDB Technical Indicators Service

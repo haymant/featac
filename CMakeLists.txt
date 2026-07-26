@@ -61,6 +61,11 @@ add_executable(featac
     src/main.cpp
     src/api/server.cpp
     src/cache/duckdb_manager.cpp
+    src/backtest/engine.cpp
+    src/backtest/portfolio.cpp
+    src/backtest/predictor.cpp
+    src/backtest/strategy.cpp
+    src/backtest/performance.cpp
     src/fetcher/alpaca_client.cpp
     src/fetcher/yahoo_client.cpp
     src/indicators/calculator.cpp

@@ -31,10 +31,13 @@ static std::string upper(std::string s) {
 
 std::vector<IndicatorSpec> parse_indicator_list(const std::vector<std::string>& names) {
     std::vector<IndicatorSpec> specs;
-    // Numbered indicators: TYPE followed by period
+    // Numbered indicators: TYPE followed by period.
+    // WARNING: longer alternatives MUST come before shorter ones
+    // that share a prefix (e.g. ROCR100 before ROCR, CMOU before CMO),
+    // otherwise "ROCR10010" would parse as type=ROCR period=10010.
     static const std::regex numbered(
         R"((SMA|EMA|WMA|DEMA|TEMA|TRIMA|KAMA|HMA|T3|VWMA|RSI|)"
-        R"(CCI|ATR|NATR|ROC|ROCP|ROCR|ROCR100|CMO|CMOU|TRIX|)"
+        R"(CCI|ATR|NATR|ROCR100|ROCP|ROCR|ROC|CMOU|CMO|TRIX|)"
         R"(WILLR|WILLIAMSR|LINEARREG|STDDEV|BOLLINGER|ACCBANDS|)"
         R"(MFI|AROON|AROONOSC|ADX|ADXR|DX|IMI|MOM|)"
         R"(MINUS_DI|MINUS_DM|PLUS_DI|PLUS_DM|)"

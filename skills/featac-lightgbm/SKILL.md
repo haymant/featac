@@ -1,5 +1,5 @@
 ---
-name: lightgbm-cli-featac
+name: featac-lightgbm
 description: >-
   Train LightGBM models on stock OHLCV + TA-Lib technical indicators
   using featac CLI for feature engineering. No GPU required — CPU-only
@@ -33,46 +33,36 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release \
 
 ## 2. Prepare Training Data with featac
 
-Use the `--csv` and `--target` flags to export an ML-ready dataset.
-`--target N` adds a `target_Nd` column = (close[t+N] - close[t]) / close[t].
-
-```bash
-mkdir -p .tmp
-
-# Single symbol: compute all default indicators + next-day return target
-./build/featac indicators AAPL \
-  --from 2015-01-01 --to 2024-12-31 \
-  --csv --target 1 \
-  > .tmp/aapl_features.csv
-
-# Multiple symbols (appended together)
-./build/featac indicators AAPL,MSFT,GOOGL \
-  --from 2015-01-01 --to 2024-12-31 \
-  --csv --target 5 \
-  > .tmp/stocks_features_5d.csv
-
-# Custom indicator set
-./build/featac indicators AAPL \
-  --from 2020-01-01 --to 2024-12-31 \
-  --indicators SMA5,SMA20,EMA12,RSI14,MACD,ATR14,BOLLINGER20 \
-  --csv --target 1 \
-  > .tmp/aapl_custom.csv
-```
-
-The CSV has a header row; the first column is `date`, followed by all
-indicator columns, and finally `target_Nd`.
-
-### Data Directory
-
-For better caching across experiments, set `FEATAC_DATA_DIR` so the
-Yahoo Finance data is fetched only once:
+First, register symbols and fetch OHLCV data with the featac CLI.
+This populates the DuckDB Parquet cache under `FEATAC_DATA_DIR`:
 
 ```bash
 export FEATAC_DATA_DIR=.data
-mkdir -p .tmp
-./build/featac indicators AAPL --from 2015-01-01 --to 2024-12-31 --csv --target 1 --quiet > .tmp/train.csv
-# Subsequent runs reuse the cached data — much faster
+mkdir -p $FEATAC_DATA_DIR
+
+# Register symbols (auto-detects market from symbol suffix)
+./build/featac symbols --add AAPL,MSFT,GOOGL,AMZN,SPY
+
+# Fetch history and compute all TA-Lib indicators (129+)
+# This populates the Parquet cache that train.py will read directly.
+./build/featac indicators AAPL,MSFT,GOOGL,AMZN,SPY \
+  --from 2015-01-01 --to 2024-12-31 --quiet
 ```
+
+The data is now cached as Parquet files in:
+```
+.data/
+  symbols.parquet              ← symbol ↔ market registry
+  US/historical/{symbol}.parquet   ← OHLCV bars
+  US/indicators/{symbol}.parquet   ← 129+ TA-Lib indicators
+```
+
+Subsequent runs reuse the cached data — no re-fetching needed.
+
+> **Note:** No CSV export is needed. The training script reads
+> directly from these Parquet files using DuckDB Python bindings,
+> avoiding all the pitfalls of CSV (column misalignment, dtype
+> inference, duplicate headers, shell pipe issues).
 
 ## 3. Install LightGBM (CPU)
 
@@ -82,32 +72,37 @@ uv init
 uv venv --python 3.12
 source .venv/bin/activate
 
-# Install LightGBM (CPU build — no CUDA setup needed)
-uv pip install lightgbm pandas numpy
+# Install dependencies (DuckDB, LightGBM, pandas)
+uv pip install duckdb lightgbm pandas numpy
 ```
 
 ## 4. Train a Model
 
 ```bash
-python3 skills/lightgbm-cli-featac/scripts/train.py .tmp/train.csv .tmp/aapl_model.txt
+python3 skills/featac-lightgbm/scripts/train.py \
+  --model .tmp/model.txt \
+  --from 2015-01-01 --to 2024-12-31 \
+  --symbols AAPL,MSFT,GOOGL,AMZN,SPY \
+  --data-dir .data
 ```
 
-This runs `scripts/train.py` which takes two required arguments:
-1. Input CSV file
-2. Output model path
+This reads OHLCV + TA-Lib indicators directly from the DuckDB Parquet
+cache — **no CSV export step**. The script:
 
-The script:
-- Loads the CSV, drops the `date` column
-- Auto-detects the target column (`target_Nd`)
-- Drops rows with NaN target (end of series)
-- Splits chronologically (80/20, no shuffle)
+- Connects to DuckDB in-memory and reads Parquet files via SQL
+- Loads close prices from `historical/{symbol}.parquet`
+- Loads and pivots indicators from `indicators/{symbol}.parquet`
+  (long → wide: one column per indicator_name)
+- Computes the forward-return target column
+- If `--symbols` is omitted, all registered symbols are used
+- Splits chronologically (80/20 by date, not by row index)
 - Trains a LightGBM regressor with early stopping
 - Saves the model to the specified path
 
 ## 5. Inspect Feature Importance & Tree Rules
 
 ```bash
-python3 skills/lightgbm-cli-featac/scripts/show_importance.py .tmp/aapl_model.txt
+python3 skills/featac-lightgbm/scripts/show_importance.py .tmp/aapl_model.txt
 ```
 
 This prints:
@@ -118,7 +113,7 @@ This prints:
 ### Dump all trees as valid JSON with feature map
 
 ```bash
-python3 skills/lightgbm-cli-featac/scripts/show_importance.py .tmp/aapl_model.txt --dump > .tmp/trees.json
+python3 skills/featac-lightgbm/scripts/show_importance.py .tmp/aapl_model.txt --dump > .tmp/trees.json
 ```
 
 The output is structured JSON with a `feature_map` (index → indicator name)
@@ -194,7 +189,7 @@ targeted prompt to extract trading insights:
 ./build/featac indicators AAPL --from 2025-01-01 --to 2025-06-01 --csv > .tmp/fresh.csv
 
 # Score with the trained model
-python3 skills/lightgbm-cli-featac/scripts/predict.py .tmp/aapl_model.txt .tmp/fresh.csv
+python3 skills/featac-lightgbm/scripts/predict.py .tmp/aapl_model.txt .tmp/fresh.csv
 ```
 
 Output example:

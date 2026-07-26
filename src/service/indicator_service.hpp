@@ -55,6 +55,9 @@ public:
         const std::string& interval,
         const std::string& source = "yf");
 
+    /// Access cache directly (for backtesting engine).
+    std::shared_ptr<DuckDBManager> cache() const { return cache_; }
+
 private:
     std::shared_ptr<DuckDBManager> cache_;
     YahooClient yahoo_;

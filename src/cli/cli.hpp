@@ -1,5 +1,6 @@
 #pragma once
 
+#include "backtest/types.hpp"
 #include "models/types.hpp"
 #include "service/indicator_service.hpp"
 
@@ -26,8 +27,17 @@ struct CliArgs {
     std::vector<std::string> del_symbols;
     std::string source = "yf";
     int target_days = 0;   // forward-return window for ML target, 0 = none
+
+    // Backtest-specific
+    std::string model_path;
+    std::string benchmark = "SPY";
+    int    topk           = 5;
+    double init_cash      = 1000000.0;
+    double commission_pct = 0.001;
+    double slippage_pct   = 0.0005;
 };
 
 int run_cli(const CliArgs& args, std::shared_ptr<IndicatorService> service);
+int run_backtest(const BacktestConfig& config, std::shared_ptr<IndicatorService> service);
 
 }  // namespace featac

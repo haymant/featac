@@ -22,12 +22,14 @@ Usage:
   featac symbols --list
   featac symbols --add SYMBOLS
   featac symbols --del SYMBOLS
+  featac backtest MODEL_PATH --from DATE --to DATE [options]
 
 Commands:
   serve         Start REST API server
   indicators    Fetch/compute technical indicators
   history       Fetch raw OHLCV history
   symbols       Manage symbol registry
+  backtest      Run backtest with LightGBM model
 
 Options:
   --from DATE           Start date (YYYY-MM-DD)
@@ -46,6 +48,14 @@ Options:
   --quiet               Suppress log output (only emit requested data)
   --config PATH         Config file path (default: config/default.json)
   --port PORT           Override server port
+
+Backtest options:
+  --benchmark SYM       Benchmark symbol (default: SPY)
+  --topk K              Number of top symbols to hold (default: 5)
+  --cash AMOUNT         Starting portfolio cash (default: 1000000)
+  --commission PCT      Commission per trade (default: 0.001)
+  --slippage PCT        Slippage per trade (default: 0.0005)
+
   -h, --help            Show this help
 )";
 }
@@ -72,6 +82,7 @@ featac::CliArgs parse_cli(int argc, char* argv[]) {
         } else if (arg == "--json") {
             args.json_output = true;
         } else if (arg == "--csv") {
+            // For backtest, --csv takes a directory path; for others it's a flag
             args.csv_output = true;
         } else if (arg == "--target" && i + 1 < argc) {
             args.target_days = std::stoi(argv[++i]);
@@ -87,11 +98,25 @@ featac::CliArgs parse_cli(int argc, char* argv[]) {
             args.add_symbols = featac::split_csv(argv[++i]);
         } else if (arg == "--del" && i + 1 < argc) {
             args.del_symbols = featac::split_csv(argv[++i]);
+        } else if (arg == "--benchmark" && i + 1 < argc) {
+            args.benchmark = argv[++i];
+        } else if (arg == "--topk" && i + 1 < argc) {
+            args.topk = std::stoi(argv[++i]);
+        } else if (arg == "--cash" && i + 1 < argc) {
+            args.init_cash = std::stod(argv[++i]);
+        } else if (arg == "--commission" && i + 1 < argc) {
+            args.commission_pct = std::stod(argv[++i]);
+        } else if (arg == "--slippage" && i + 1 < argc) {
+            args.slippage_pct = std::stod(argv[++i]);
         } else if (arg == "-h" || arg == "--help") {
             print_usage();
             std::exit(0);
         } else if (arg[0] != '-') {
-            args.symbols = featac::split_csv(arg);
+            if (args.command == "backtest" && args.model_path.empty()) {
+                args.model_path = arg;
+            } else {
+                args.symbols = featac::split_csv(arg);
+            }
         }
     }
 

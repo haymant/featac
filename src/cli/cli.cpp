@@ -1,5 +1,6 @@
 #include "cli/cli.hpp"
 
+#include "backtest/engine.hpp"
 #include "util/logging.hpp"
 
 #include <ctime>
@@ -73,6 +74,15 @@ void print_table(const SymbolResponse& resp, bool indicators_only) {
 
 }  // namespace
 
+int run_backtest(const BacktestConfig& config, std::shared_ptr<IndicatorService> service) {
+    BacktestEngine engine(service->cache(), service);
+    return engine.run(config);
+}
+
+// ---------------------------------------------------------------------------
+// CLI runner
+// ---------------------------------------------------------------------------
+
 int run_cli(const CliArgs& args, std::shared_ptr<IndicatorService> service) {
     if (args.quiet) set_log_level("error");
     try {
@@ -120,6 +130,26 @@ int run_cli(const CliArgs& args, std::shared_ptr<IndicatorService> service) {
                 }
             }
             return 0;
+        }
+
+        // backtest command
+        if (args.command == "backtest") {
+            BacktestConfig bt_config;
+            bt_config.model_path = args.model_path;
+            bt_config.from = args.from;
+            bt_config.to = args.to;
+            bt_config.market = args.market;
+            bt_config.benchmark = args.benchmark;
+            bt_config.topk = args.topk;
+            bt_config.init_cash = args.init_cash;
+            bt_config.interval = args.interval;
+            bt_config.source = args.source;
+            bt_config.csv_dir = args.csv_output ? ".tmp" : "";
+            bt_config.json_output = args.json_output;
+            bt_config.quiet = args.quiet;
+            bt_config.commission_pct = args.commission_pct;
+            bt_config.slippage_pct = args.slippage_pct;
+            return run_backtest(bt_config, service);
         }
 
         // symbols --list / --add / --del
@@ -200,40 +230,41 @@ int run_cli(const CliArgs& args, std::shared_ptr<IndicatorService> service) {
             }
         } else if (args.csv_output && !results.empty()) {
             // CSV output with optional forward-return target.
-            for (const auto& r : results) {
-                const auto& data = r.data;
-                if (data.empty()) continue;
-
-                // Collect columns excluding OHLCV when in indicators mode.
-                std::vector<std::string> cols = {"date"};
-                if (indicators_only) {
-                    std::unordered_set<std::string> seen;
-                    for (const auto& row : data) {
+            // Build unified column set from all results, emit header once.
+            std::vector<std::string> cols = {"date"};
+            {
+                std::unordered_set<std::string> seen;
+                for (const auto& r : results) {
+                    for (const auto& row : r.data) {
                         for (const auto& [k, _] : row.values) {
+                            if (k.rfind("target_", 0) == 0) continue;
                             if (is_indicator_field(k) && seen.insert(k).second)
                                 cols.push_back(k);
                         }
                     }
-                } else {
-                    for (const auto& [k, _] : data.front().values)
-                        cols.push_back(k);
                 }
-                if (args.target_days > 0) {
-                    cols.push_back("target_" + std::to_string(args.target_days) + "d");
-                }
+            }
+            if (args.target_days > 0) {
+                cols.push_back("target_" + std::to_string(args.target_days) + "d");
+            }
+            // Header
+            for (size_t i = 0; i < cols.size(); ++i) {
+                if (i) std::cout << ",";
+                std::cout << cols[i];
+            }
+            std::cout << "\n";
 
-                // Header
-                for (size_t i = 0; i < cols.size(); ++i) {
-                    if (i) std::cout << ",";
-                    std::cout << cols[i];
-                }
-                std::cout << "\n";
-
-                // Rows
+            // Data rows for all symbols
+            for (const auto& r : results) {
+                const auto& data = r.data;
                 for (size_t r_idx = 0; r_idx < data.size(); ++r_idx) {
                     const auto& row = data[r_idx];
                     std::cout << row.date;
-                    for (size_t c = 1; c < cols.size(); ++c) {
+                    // Print indicator columns; skip the last column if it's
+                    // target_Nd (printed separately in the next block).
+                    size_t loop_end = cols.size();
+                    if (args.target_days > 0) loop_end = cols.size() - 1;
+                    for (size_t c = 1; c < loop_end; ++c) {
                         std::cout << ",";
                         auto it = row.values.find(cols[c]);
                         if (it != row.values.end()) {
