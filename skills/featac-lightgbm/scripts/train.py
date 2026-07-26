@@ -9,6 +9,7 @@ Usage:
 If --symbols is omitted, uses all symbols from the symbols registry.
 """
 import argparse
+import json
 import sys
 
 import duckdb
@@ -17,14 +18,97 @@ import pandas as pd
 
 
 def parse_args():
-    p = argparse.ArgumentParser()
-    p.add_argument("--model", required=True, help="Output model path")
+    p = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter,
+        description="Train LightGBM on stock features from DuckDB Parquet cache",
+        epilog="""Hyperparameter examples (from Microsoft Qlib Alpha158):
+  --leaves 210 --depth 8 --lr 0.2 --colsample 0.8879 --subsample 0.8789
+  --l1 205.7 --l2 580.98
+
+All hyperparameters can also be loaded from a JSON file via --config.
+""")
+    # Data
+    p.add_argument("--model", required=True)
     p.add_argument("--from", dest="from_date", required=True)
     p.add_argument("--to", dest="to_date", required=True)
-    p.add_argument("--symbols", help="Comma-separated symbols (default: all)")
-    p.add_argument("--data-dir", default=".data", help="FEATAC_DATA_DIR")
-    p.add_argument("--target", type=int, default=1, help="Forward-return days (default: 1)")
+    p.add_argument("--symbols", help="Comma-separated (default: all)")
+    p.add_argument("--data-dir", default=".data")
+    p.add_argument("--target", type=int, default=1,
+        help="Forward-return horizon in days (default: 1). "
+             "1 = next-day return, 5 = weekly, 21 = monthly. "
+             "Longer horizons have stronger signal but fewer training rows.")
+
+    # Train/test date ranges (Qlib-style).
+    # If omitted, uses 80/20 temporal split of full range.
+    p.add_argument("--train-from", help="Training start (default: --from)")
+    p.add_argument("--train-to", help="Training end (default: 80% date split)")
+    p.add_argument("--test-from", help="Test start (default: --train-to + 1 day)")
+    p.add_argument("--test-to", help="Test end (default: --to)")
+
+    # Hyperparameters (matching LightGBM/Qlib naming)
+    hp = p.add_argument_group("hyperparameters")
+    hp.add_argument("--config", help="JSON file with all hyperparameters")
+    hp.add_argument("--leaves", type=int, default=63, help="num_leaves (default: 63)")
+    hp.add_argument("--depth", type=int, default=-1, help="max_depth (-1 = unlimited)")
+    hp.add_argument("--lr", type=float, default=0.05, help="learning_rate")
+    hp.add_argument("--rounds", type=int, default=500, help="num_boost_round")
+    hp.add_argument("--colsample", type=float, default=0.8, help="feature_fraction (colsample_bytree)")
+    hp.add_argument("--subsample", type=float, default=1.0, help="bagging_fraction (subsample); requires --bagging-freq > 0")
+    hp.add_argument("--bagging-freq", type=int, default=0, help="bagging_freq (0 = no bagging)")
+    hp.add_argument("--l1", type=float, default=0.0, help="lambda_l1 regularization")
+    hp.add_argument("--l2", type=float, default=0.0, help="lambda_l2 regularization")
+    hp.add_argument("--min-data", type=int, default=20, help="min_data_in_leaf")
+    hp.add_argument("--early-stop", type=int, default=50, help="early_stopping_rounds")
+    hp.add_argument("--seed", type=int, default=42)
     return p.parse_args()
+
+
+def load_hp(args):
+    """Build LightGBM params dict from args, optionally from --config JSON."""
+    if args.config:
+        with open(args.config) as f:
+            cfg = json.load(f)
+        # Unwrap nested section if present
+        if "lightgbm" in cfg:
+            cfg = cfg["lightgbm"]
+        # Map Qlib-style names to LightGBM
+        mapping = {
+            "learning_rate": "lr", "num_leaves": "leaves", "max_depth": "depth",
+            "feature_fraction": "colsample", "colsample_bytree": "colsample",
+            "bagging_fraction": "subsample", "subsample": "subsample",
+            "lambda_l1": "l1", "lambda_l2": "l2",
+            "min_data_in_leaf": "min_data", "num_boost_round": "rounds",
+            "early_stopping_rounds": "early_stop", "seed": "seed",
+        }
+        for cfg_key, arg_key in mapping.items():
+            if cfg_key in cfg:
+                setattr(args, arg_key, cfg[cfg_key])
+        # bagging_freq
+        if "bagging_freq" in cfg:
+            args.bagging_freq = cfg["bagging_freq"]
+
+    params = {
+        "objective": "regression",
+        "metric": "rmse",
+        "boosting_type": "gbdt",
+        "num_leaves": args.leaves,
+        "learning_rate": args.lr,
+        "feature_fraction": args.colsample,
+        "lambda_l1": args.l1,
+        "lambda_l2": args.l2,
+        "min_data_in_leaf": args.min_data,
+        "verbosity": -1,
+        "seed": args.seed,
+    }
+    if args.depth > 0:
+        params["max_depth"] = args.depth
+    if args.subsample < 1.0:
+        params["bagging_fraction"] = args.subsample
+        params["bagging_freq"] = args.bagging_freq if args.bagging_freq > 0 else 1
+
+    print(f"Params: num_leaves={args.leaves}  lr={args.lr}  "
+          f"colsample={args.colsample}  subsample={args.subsample}  "
+          f"l1={args.l1}  l2={args.l2}  depth={args.depth}", file=sys.stderr)
+    return params
 
 
 def get_symbols(con, data_dir, symbols_arg):
@@ -104,6 +188,7 @@ def load_training_data(con, symbols, data_dir, from_date, to_date, target_days):
 
 def main():
     args = parse_args()
+    params = load_hp(args)
     con = duckdb.connect(":memory:")
     symbols = get_symbols(con, args.data_dir, args.symbols)
     print(f"Symbols ({len(symbols)}): {', '.join(symbols)}", file=sys.stderr)
@@ -121,15 +206,27 @@ def main():
     X, y = X[mask], y[mask]
     dates = df.loc[mask, "date"]
 
-    unique_dates = sorted(dates.unique())
-    cutoff = unique_dates[int(len(unique_dates) * 0.8)]
-    train_mask = dates <= cutoff
+    # Determine train/test date boundaries
+    if args.train_from or args.train_to or args.test_from or args.test_to:
+        train_from = args.train_from or args.from_date
+        train_to = args.train_to or args.test_from or args.from_date
+        test_from = args.test_from or train_to
+        test_to = args.test_to or args.to_date
+        train_mask = (dates >= train_from) & (dates <= train_to)
+        test_mask = (dates >= test_from) & (dates <= test_to)
+        print(f"Train: --train-from {train_from} --train-to {train_to}", file=sys.stderr)
+        print(f"Test:  --test-from {test_from} --test-to {test_to}", file=sys.stderr)
+    else:
+        # Default: 80/20 temporal split of unique dates
+        unique_dates = sorted(dates.unique())
+        cutoff = unique_dates[int(len(unique_dates) * 0.8)]
+        train_mask = dates <= cutoff
+        test_mask = dates > cutoff
+        print(f"Train: dates <= {cutoff}  (80/20 split)", file=sys.stderr)
+        print(f"Test:  dates >  {cutoff}", file=sys.stderr)
 
-    X_train, X_test = X[train_mask], X[~train_mask]
-    y_train, y_test = y[train_mask], y[~train_mask]
-
-    print(f"Train: {len(X_train)} (dates <= {cutoff})", file=sys.stderr)
-    print(f"Test:  {len(X_test)} (dates >  {cutoff})", file=sys.stderr)
+    X_train, X_test = X[train_mask], X[test_mask]
+    y_train, y_test = y[train_mask], y[test_mask]
 
     train_data = lgb.Dataset(X_train, label=y_train)
     test_data = lgb.Dataset(X_test, label=y_test, reference=train_data)
@@ -148,8 +245,8 @@ def main():
     model = lgb.train(
         params, train_data,
         valid_sets=[test_data],
-        num_boost_round=500,
-        callbacks=[lgb.early_stopping(50), lgb.log_evaluation(50)],
+        num_boost_round=args.rounds,
+        callbacks=[lgb.early_stopping(args.early_stop), lgb.log_evaluation(50)],
     )
     model.save_model(args.model)
     print(f"Saved: {args.model}", file=sys.stderr)

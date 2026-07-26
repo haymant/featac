@@ -86,18 +86,57 @@ python3 skills/featac-lightgbm/scripts/train.py \
   --data-dir .data
 ```
 
-This reads OHLCV + TA-Lib indicators directly from the DuckDB Parquet
-cache — **no CSV export step**. The script:
+The `--target` flag controls the prediction horizon (default 1 day):
 
-- Connects to DuckDB in-memory and reads Parquet files via SQL
-- Loads close prices from `historical/{symbol}.parquet`
-- Loads and pivots indicators from `indicators/{symbol}.parquet`
-  (long → wide: one column per indicator_name)
-- Computes the forward-return target column
-- If `--symbols` is omitted, all registered symbols are used
-- Splits chronologically (80/20 by date, not by row index)
-- Trains a LightGBM regressor with early stopping
-- Saves the model to the specified path
+```bash
+# Predict next-day return (noisy)
+--target 1
+
+# Predict 5-day forward return (smoother)
+--target 5
+
+# Predict 21-day (~monthly) forward return (strongest signal)
+--target 21
+```
+
+Longer horizons average out daily noise but reduce the number of
+training rows (last N days have no target).
+
+### Hyperparameters
+
+All LightGBM hyperparameters can be overridden via CLI flags:
+
+```bash
+# Microsoft Qlib Alpha158-style configuration
+python3 skills/featac-lightgbm/scripts/train.py \
+  --model .tmp/model.txt \
+  --from 2020-01-01 --to 2024-12-31 \
+  --symbols AAPL,MSFT --data-dir .data \
+  --leaves 210 --depth 8 --lr 0.2 \
+  --colsample 0.8879 --subsample 0.8789 --bagging-freq 1 \
+  --l1 205.7 --l2 580.98
+```
+
+Or load all params from a JSON file:
+
+```bash
+python3 skills/featac-lightgbm/scripts/train.py ... --config my_params.json
+```
+
+| Flag | LightGBM param | Default | Description |
+|------|---------------|---------|-------------|
+| `--leaves N` | `num_leaves` | 63 | Max leaves per tree |
+| `--depth N` | `max_depth` | -1 (unlimited) | Tree depth limit |
+| `--lr F` | `learning_rate` | 0.05 | Step size |
+| `--rounds N` | `num_boost_round` | 500 | Max trees |
+| `--colsample F` | `feature_fraction` | 0.8 | Feature sampling (Qlib: 0.8879) |
+| `--subsample F` | `bagging_fraction` | 1.0 | Row sampling (Qlib: 0.8789) |
+| `--bagging-freq N` | `bagging_freq` | 0 | Bagging frequency |
+| `--l1 F` | `lambda_l1` | 0 | L1 regularization (Qlib: 205.7) |
+| `--l2 F` | `lambda_l2` | 0 | L2 regularization (Qlib: 580.98) |
+| `--min-data N` | `min_data_in_leaf` | 20 | Min samples per leaf |
+| `--early-stop N` | `early_stopping_rounds` | 50 | Early stopping patience |
+| `--seed N` | `seed` | 42 | Random seed |
 
 ## 5. Inspect Feature Importance & Tree Rules
 
