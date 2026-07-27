@@ -19,7 +19,7 @@ pub struct AlpacaConfig {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct TradeConfig {
-    pub watchlist: Vec<String>,
+    pub watchlist: Option<Vec<String>>,
     pub bar_interval_seconds: u64,
     pub strategy: String,
     pub rsi_buy_threshold: Option<f64>,
