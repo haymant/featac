@@ -13,7 +13,6 @@ mod utils;
 use anyhow::Result;
 use bar::{BarAggregator, BarSpecification};
 use chrono::Utc;
-use config::Config;
 use data::AlpacaDataClient;
 use execution::AlpacaExecutionClient;
 use features::FeatureEngine;
@@ -52,31 +51,55 @@ async fn main() -> Result<()> {
         _ => Box::new(RsiThresholdStrategy::new()),
     };
 
-    let mut ws_client = AlpacaDataClient::connect(&config.alpaca, &config.trade.watchlist).await?;
+    const WS_PING_INTERVAL_SECS: u64 = 10;
+
+    let mut ws_client =
+        AlpacaDataClient::connect(&config.alpaca, &config.trade.watchlist, WS_PING_INTERVAL_SECS)
+            .await?;
     tracing::info!("Connected to Alpaca WebSocket data stream");
 
     let mut bar_emit_interval = interval(Duration::from_secs(config.trade.bar_interval_seconds));
+    let mut reconnect_backoff_secs: u64 = 2;
+    const MAX_BACKOFF_SECS: u64 = 60;
 
     loop {
         tokio::select! {
             trade_result = ws_client.next_trade() => {
                 match trade_result {
                     Ok(Some(trade)) => {
+                        // Reset backoff on successful data
+                        reconnect_backoff_secs = 2;
                         tracing::debug!("Trade: {} @ ${:.2}", trade.symbol, trade.price);
                         aggregator.on_trade(trade);
                     }
                     Ok(None) => {
-                        tracing::warn!("WebSocket stream ended, attempting reconnect...");
-                        match AlpacaDataClient::connect(&config.alpaca, &config.trade.watchlist).await {
-                            Ok(new_client) => { ws_client = new_client; }
-                            Err(e) => tracing::error!("Reconnection failed: {}, will retry...", e),
+                        tracing::warn!("WebSocket stream ended by server, reconnecting in {}s...", reconnect_backoff_secs);
+                        tokio::time::sleep(Duration::from_secs(reconnect_backoff_secs)).await;
+                        match AlpacaDataClient::connect(&config.alpaca, &config.trade.watchlist, WS_PING_INTERVAL_SECS).await {
+                            Ok(new_client) => {
+                                ws_client = new_client;
+                                reconnect_backoff_secs = 2;
+                                tracing::info!("Reconnected to Alpaca WebSocket");
+                            }
+                            Err(e) => {
+                                tracing::error!("Reconnection failed: {}", e);
+                                reconnect_backoff_secs = (reconnect_backoff_secs * 2).min(MAX_BACKOFF_SECS);
+                            }
                         }
                     }
                     Err(e) => {
-                        tracing::error!("WebSocket error: {}, attempting reconnect...", e);
-                        match AlpacaDataClient::connect(&config.alpaca, &config.trade.watchlist).await {
-                            Ok(new_client) => { ws_client = new_client; }
-                            Err(e) => tracing::error!("Reconnection failed: {}, will retry...", e),
+                        tracing::error!("WebSocket error: {}, reconnecting in {}s...", e, reconnect_backoff_secs);
+                        tokio::time::sleep(Duration::from_secs(reconnect_backoff_secs)).await;
+                        match AlpacaDataClient::connect(&config.alpaca, &config.trade.watchlist, WS_PING_INTERVAL_SECS).await {
+                            Ok(new_client) => {
+                                ws_client = new_client;
+                                reconnect_backoff_secs = 2;
+                                tracing::info!("Reconnected to Alpaca WebSocket");
+                            }
+                            Err(e) => {
+                                tracing::error!("Reconnection failed: {}", e);
+                                reconnect_backoff_secs = (reconnect_backoff_secs * 2).min(MAX_BACKOFF_SECS);
+                            }
                         }
                     }
                 }

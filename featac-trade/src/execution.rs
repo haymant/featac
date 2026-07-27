@@ -77,6 +77,7 @@ impl AlpacaExecutionClient {
         }
     }
 
+    #[allow(dead_code)]
     pub async fn get_order_status(&self, alpaca_order_id: &str) -> Result<String> {
         let url = format!("{}/v2/orders/{}", self.config.base_url, alpaca_order_id);
 

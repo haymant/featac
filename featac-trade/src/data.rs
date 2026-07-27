@@ -4,9 +4,11 @@ use anyhow::{Result, anyhow};
 use chrono::Utc;
 use futures::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
-use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
-use tokio_tungstenite::tungstenite::Message;
+use std::time::Duration;
 use tokio::net::TcpStream;
+use tokio::time::interval;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
 
 #[derive(Debug, Clone, Serialize)]
 struct AuthMessage {
@@ -25,6 +27,7 @@ struct SubscribeMessage {
 #[serde(untagged)]
 enum AlpacaMessage {
     Trade(AlpacaTrade),
+    #[allow(dead_code)]
     Control(ControlMessage),
 }
 
@@ -52,6 +55,7 @@ struct AlpacaTrade {
 }
 
 #[derive(Debug, Deserialize)]
+#[allow(dead_code)]
 struct ControlMessage {
     #[serde(rename = "T")]
     message_type: String,
@@ -63,15 +67,23 @@ struct ControlMessage {
 
 pub struct AlpacaDataClient {
     stream: WebSocketStream<MaybeTlsStream<TcpStream>>,
+    ping_interval: Duration,
 }
 
 impl AlpacaDataClient {
-    pub async fn connect(config: &AlpacaConfig, symbols: &[String]) -> Result<Self> {
+    pub async fn connect(
+        config: &AlpacaConfig,
+        symbols: &[String],
+        ping_interval_secs: u64,
+    ) -> Result<Self> {
         let (stream, response) = connect_async(&config.websocket_url).await?;
 
         tracing::info!("WebSocket connected: {:?}", response.status());
 
-        let mut client = Self { stream };
+        let mut client = Self {
+            stream,
+            ping_interval: Duration::from_secs(ping_interval_secs),
+        };
         client.authenticate(config).await?;
         client.subscribe_trades(symbols).await?;
 
@@ -88,11 +100,28 @@ impl AlpacaDataClient {
         let msg = Message::Text(serde_json::to_string(&auth)?);
         self.stream.send(msg).await?;
 
+        // Alpaca responds with an array of messages
         if let Some(Ok(Message::Text(text))) = self.stream.next().await {
             tracing::info!("Auth response: {}", text);
+
+            // Parse and verify auth was successful
+            if let Ok(messages) = serde_json::from_str::<Vec<serde_json::Value>>(&text) {
+                for msg in messages {
+                    if let Some(msg_type) = msg.get("T").and_then(|v| v.as_str()) {
+                        if msg_type == "success" {
+                            tracing::info!("Alpaca WebSocket authentication successful");
+                            return Ok(());
+                        } else if msg_type == "error" {
+                            let code = msg.get("code").and_then(|v| v.as_u64()).unwrap_or(0);
+                            let error_msg = msg.get("msg").and_then(|v| v.as_str()).unwrap_or("unknown error");
+                            return Err(anyhow!("Alpaca auth failed (code {}): {}", code, error_msg));
+                        }
+                    }
+                }
+            }
         }
 
-        Ok(())
+        Err(anyhow!("No auth response received from Alpaca"))
     }
 
     async fn subscribe_trades(&mut self, symbols: &[String]) -> Result<()> {
@@ -109,35 +138,60 @@ impl AlpacaDataClient {
     }
 
     pub async fn next_trade(&mut self) -> Result<Option<Trade>> {
-        while let Some(msg) = self.stream.next().await {
-            match msg? {
-                Message::Text(text) => {
-                    if let Ok(messages) = serde_json::from_str::<Vec<AlpacaMessage>>(&text) {
-                        for message in messages {
-                            if let AlpacaMessage::Trade(trade) = message {
-                                if trade.message_type == "t" {
-                                    let timestamp = chrono::DateTime::parse_from_rfc3339(&trade.timestamp)
-                                        .map(|dt| dt.with_timezone(&Utc))
-                                        .unwrap_or_else(|_| Utc::now());
+        let mut ping_ticker = interval(self.ping_interval);
+        ping_ticker.tick().await; // allow the first tick to be immediate
 
-                                    return Ok(Some(Trade {
-                                        symbol: trade.symbol,
-                                        price: trade.price,
-                                        size: trade.size,
-                                        timestamp,
-                                    }));
+        loop {
+            tokio::select! {
+                msg = self.stream.next() => {
+                    match msg {
+                        Some(Ok(Message::Text(text))) => {
+                            if let Ok(messages) = serde_json::from_str::<Vec<AlpacaMessage>>(&text) {
+                                for message in messages {
+                                    if let AlpacaMessage::Trade(trade) = message {
+                                        if trade.message_type == "t" {
+                                            let timestamp = chrono::DateTime::parse_from_rfc3339(&trade.timestamp)
+                                                .map(|dt| dt.with_timezone(&Utc))
+                                                .unwrap_or_else(|_| Utc::now());
+
+                                            return Ok(Some(Trade {
+                                                symbol: trade.symbol,
+                                                price: trade.price,
+                                                size: trade.size,
+                                                timestamp,
+                                            }));
+                                        }
+                                    }
                                 }
                             }
                         }
+                        Some(Ok(Message::Close(_))) => {
+                            tracing::warn!("WebSocket closed by server");
+                            return Ok(None);
+                        }
+                        Some(Ok(Message::Ping(payload))) => {
+                            // tungstenite auto-responds to pings, but we explicitly ack
+                            if let Err(e) = self.stream.send(Message::Pong(payload)).await {
+                                tracing::warn!("Failed to send pong: {}", e);
+                            }
+                        }
+                        Some(Ok(Message::Pong(_))) => {
+                            // peer responded to our ping; all good
+                            tracing::trace!("Received pong from server");
+                        }
+                        Some(Ok(_)) => {} // ignore other message types
+                        Some(Err(e)) => return Err(e.into()),
+                        None => return Ok(None),
                     }
                 }
-                Message::Close(_) => {
-                    tracing::warn!("WebSocket closed by server");
-                    return Ok(None);
+                _ = ping_ticker.tick() => {
+                    tracing::trace!("Sending keepalive ping");
+                    if let Err(e) = self.stream.send(Message::Ping(vec![])).await {
+                        tracing::warn!("Failed to send ping: {}", e);
+                        return Err(e.into());
+                    }
                 }
-                _ => {}
             }
         }
-        Ok(None)
     }
 }

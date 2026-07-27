@@ -40,6 +40,7 @@ pub struct BarAggregator {
 
 #[derive(Debug)]
 struct PartialBar {
+    #[allow(dead_code)]
     symbol: String,
     interval_start: DateTime<Utc>,
     open: f64,
