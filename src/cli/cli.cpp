@@ -86,9 +86,11 @@ int run_backtest(const BacktestConfig& config, std::shared_ptr<IndicatorService>
 int run_cli(const CliArgs& args, std::shared_ptr<IndicatorService> service) {
     if (args.quiet) set_log_level("error");
     try {
-        // --list: context-aware — indicators or symbols
+        // --list: context-aware — features, indicators, or symbols
         if (args.list_indicators) {
-            if (args.command == "symbols") {
+            if (args.command == "features") {
+                std::cout << service->list_features() << std::flush;
+            } else if (args.command == "symbols") {
                 std::cout << service->list_symbols() << std::flush;
             } else {
                 std::cout << service->list_indicators() << std::flush;
@@ -200,6 +202,17 @@ int run_cli(const CliArgs& args, std::shared_ptr<IndicatorService> service) {
             }
             results = service->get_indicators(args.symbols, args.from, args.to,
                                               args.interval, indicators, args.source);
+        } else if (args.command == "features") {
+            if (args.list_features) {
+                std::cout << service->list_features() << std::flush;
+            } else if (args.sync_features) {
+                service->sync_features();
+                std::cout << "Features table synced.\n";
+            } else {
+                std::cerr << "Usage: featac features --list | featac features --sync\n";
+                return 1;
+            }
+            return 0;
         } else if (args.command == "history") {
             results = service->get_history(args.symbols, args.from, args.to,
                                            args.interval, args.source);

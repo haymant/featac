@@ -28,33 +28,30 @@ sudo apt-get update
 sudo apt-get install -y build-essential cmake git curl unzip libcurl4-openssl-dev libssl-dev
 ```
 
-### 3. Download pre-built DuckDB (avoids building from source)
+### 3. Build
 
-Download the DuckDB v1.5.5 static library and source headers (for C++ includes):
-
-```bash
-# Static library
-mkdir -p /tmp/duckdb && cd /tmp/duckdb
-curl -fSL https://github.com/duckdb/duckdb/releases/download/v1.5.5/static-libs-linux-amd64.zip \
-  -o duckdb.zip && unzip duckdb.zip && rm duckdb.zip
-
-# Source tree (needed for C++ headers)
-mkdir -p /tmp/duckdb-src && cd /tmp/duckdb-src
-curl -fSL https://github.com/duckdb/duckdb/archive/refs/tags/v1.5.5.tar.gz \
-  -o duckdb-src.tar.gz && tar xzf duckdb-src.tar.gz && rm duckdb-src.tar.gz
-```
-
-### 4. Build
+CMake will automatically download the pre-built DuckDB static library and source headers — no manual setup needed:
 
 ```bash
 cd /path/to/featac
-cmake -B build -DCMAKE_BUILD_TYPE=Release \
-  -DDUCKDB_DIR=/tmp/duckdb \
-  -DDUCKDB_SRC_DIR=/tmp/duckdb-src/duckdb-1.5.5 \
-  && cmake --build build -j$(nproc)
+cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build -j$(nproc)
 ```
 
-> **Note:** If you prefer to build DuckDB from source (no pre-built downloads), simply omit the `-DDUCKDB_DIR` and `-DDUCKDB_SRC_DIR` flags — CMake will fetch and build DuckDB automatically via FetchContent (slower, but fully automatic).
+> **Automatic DuckDB download:** CMake fetches the DuckDB `v1.5.5` pre-built static library (`libduckdb_static.a`) and source headers from GitHub releases, so no prior installation is required.
+>
+> **Manual download (offline / CI):** If you prefer to download DuckDB yourself:
+> ```bash
+> mkdir -p .tmp/duckdb && cd .tmp/duckdb
+> curl -fSL https://github.com/duckdb/duckdb/releases/download/v1.5.5/static-libs-linux-amd64.zip \
+>   -o duckdb.zip && unzip duckdb.zip && rm duckdb.zip
+> mkdir -p .tmp/duckdb-src && cd .tmp/duckdb-src
+> curl -fSL https://github.com/duckdb/duckdb/archive/refs/tags/v1.5.5.tar.gz \
+>   -o duckdb-src.tar.gz && tar xzf duckdb-src.tar.gz && rm duckdb-src.tar.gz
+> cmake -B build -DCMAKE_BUILD_TYPE=Release \
+>   -DDUCKDB_DIR=.tmp/duckdb \
+>   -DDUCKDB_SRC_DIR=.tmp/duckdb-src/duckdb-1.5.5 \
+>   && cmake --build build -j$(nproc)
+> ```
 
 ### 5. Run via CLI
 
@@ -88,6 +85,10 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release \
 
 # Refresh specific symbol since last fetch
 ./build/featac indicators AAPL --refresh
+
+# Feature catalog management
+./build/featac features --list                 # List all available feature columns
+./build/featac features --sync                 # Rebuild features table from indicators
 ```
 
 ### 6. Run REST API Server
@@ -197,6 +198,7 @@ config/default.json     — Server configuration
 | `market`    | No       | Market code (auto-detected from symbol suffix)| 
 | `source`    | No       | Data source: `yf` (Yahoo) or `alpaca` (default `yf`) |
 | `indicators`| No       | Comma-separated (default set if omitted)      |
+| `sync`      | No       | Rebuild features table from indicators (for `features` command) |
 
 **Supported indicators:** `SMA<N>`, `EMA<N>`, `WMA<N>`, `DEMA<N>`, `TEMA<N>`, `TRIMA<N>`, `KAMA<N>`, `T3<N>`, `RSI<N>`, `CCI<N>`, `ATR<N>`, `NATR<N>`, `ROC<N>`, `ROCP<N>`, `ROCR<N>`, `ROCR100<N>`, `CMO<N>`, `MOM<N>`, `TRIX<N>`, `WILLR<N>`, `ADX<N>`, `ADXR<N>`, `DX<N>`, `MINUS_DI<N>`, `MINUS_DM<N>`, `PLUS_DI<N>`, `PLUS_DM<N>`, `MIDPOINT<N>`, `MIDPRICE<N>`, `CMF<N>`, `AROON<N>`, `AROONOSC<N>`, `MFI<N>`, `LINEARREG<N>`, `STDDEV<N>`, `BOLLINGER<N>`, `ACCBANDS<N>`, `MACD`, `MACDEXT`, `MACDFIX`, `STOCH`, `STOCHF`, `STOCHRSI`, `APO`, `PPO`, `PVO`, `ULTOSC`, `SAR`, `SAREXT`, `OBV`, `AD`, `ADOSC`, `BOP`, `TRANGE`, `NVI`, `PVI`, `MAMA`, `HT_TRENDLINE`, `HT_DCPERIOD`, `HT_DCPHASE`, `HT_PHASOR`, `HT_SINE`, `HT_TRENDMODE`
 

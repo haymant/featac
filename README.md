@@ -109,6 +109,10 @@ featac indicators AAPL \
 # Get raw history
 featac history AAPL --from 2025-01-01 --to 2025-03-01 --interval 1d
 
+# Feature catalog management
+featac features --list                 # List all available feature columns
+featac features --sync                 # Rebuild features table from indicators
+
 # Start REST API server
 featac serve --config config/default.json --port 8080
 ```
@@ -150,14 +154,21 @@ DuckDB schema:
 
 - `historical_data(symbol, timestamp, open, high, low, close, volume, adjusted_close, interval)`
 - `indicators(symbol, timestamp, indicator_name, value, parameters, interval)`
+- `features(name)` — materialised catalog of all available column names (OHLCV + indicators)
+- `indicator_meta(name, category, description)` — static catalog of 68 indicator types
+- `symbols(symbol, market, last_fetch_date)`
+- `calendar(market, interval, timestamp)`
+- `cache_tracking(cache_key, from_date, to_date)`
 
 Cache hits typically respond in **sub-100ms**. By default data lives in memory (`:memory:`) and is lost on restart — suitable for stateless Docker deployments.
 
 Set the `FEATAC_DATA_DIR` environment variable to persist data to disk across restarts using **Parquet files** partitioned by market → symbol:
 
 ```bash
-# Persist cache to Parquet files under /data/featac/
-export FEATAC_DATA_DIR=/data/featac
+# Persist cache to Parquet files under .data/
+export FEATAC_DATA_DIR=.data
+# Or load from .env file
+# export $(xargs < .env)
 mkdir -p $FEATAC_DATA_DIR
 featac serve --config config/default.json
 ```
@@ -173,6 +184,7 @@ $FEATAC_DATA_DIR/
   symbols.parquet          ← symbol ↔ market registry
   calendar.parquet         ← (market, interval, timestamp) for all available bars
   cache_tracking.parquet
+  features.parquet         ← materialised feature column catalog
 ```
 
 Market is auto-detected from the Yahoo Finance symbol suffix (`0700.HK` → HK,
@@ -246,7 +258,29 @@ cmake --build build -j$(nproc)
 ./build/featac indicators AAPL --from 2024-01-01 --to 2024-06-01 --json
 ```
 
-Dependencies (httplib, nlohmann/json, DuckDB) are fetched automatically via CMake FetchContent.
+### Manual DuckDB download (offline / CI)
+
+CMake automatically downloads the pre-built DuckDB `v1.5.5` static library and source headers from GitHub releases. If you need to download manually:
+
+```bash
+# Static library
+mkdir -p .tmp/duckdb && cd .tmp/duckdb
+curl -fSL https://github.com/duckdb/duckdb/releases/download/v1.5.5/static-libs-linux-amd64.zip \
+  -o duckdb.zip && unzip duckdb.zip && rm duckdb.zip
+
+# Source headers
+mkdir -p .tmp/duckdb-src && cd .tmp/duckdb-src
+curl -fSL https://github.com/duckdb/duckdb/archive/refs/tags/v1.5.5.tar.gz \
+  -o duckdb-src.tar.gz && tar xzf duckdb-src.tar.gz && rm duckdb-src.tar.gz
+
+# Build with manual paths
+cmake -B build -DCMAKE_BUILD_TYPE=Release \
+  -DDUCKDB_DIR=.tmp/duckdb \
+  -DDUCKDB_SRC_DIR=.tmp/duckdb-src/duckdb-1.5.5 \
+  && cmake --build build -j$(nproc)
+```
+
+Other dependencies (httplib, nlohmann/json) are fetched automatically via CMake FetchContent.
 
 ## Docker Build Instructions
 

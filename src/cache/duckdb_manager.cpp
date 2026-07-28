@@ -26,6 +26,7 @@ DuckDBManager::DuckDBManager() : db_(std::make_unique<duckdb::DuckDB>(":memory:"
     init_schema();
     if (persist_) {
         load_metadata_from_parquet();
+        load_data_from_parquet();
     }
 }
 
@@ -85,6 +86,13 @@ void DuckDBManager::init_schema() {
             from_date DATE NOT NULL,
             to_date DATE NOT NULL,
             PRIMARY KEY (cache_key, from_date, to_date)
+        )
+    )");
+
+    // Features catalog — materialised list of all available feature column names.
+    conn_->Query(R"(
+        CREATE TABLE IF NOT EXISTS features (
+            name VARCHAR PRIMARY KEY
         )
     )");
 
@@ -229,6 +237,9 @@ void DuckDBManager::load_metadata_from_parquet() {
         LOG_DEBUG("Loaded calendar Parquet");
     }
 
+    // Load features catalog (single file at root).
+    load_features_from_parquet();
+
     // Load symbols (single file at root). Handle schema migration:
     // old Parquet has (name, market), current schema adds last_fetch_date.
     const std::string sym_file = data_dir_ + "/symbols.parquet";
@@ -281,6 +292,9 @@ void DuckDBManager::load_data_from_parquet() {
             }
         }
     }
+
+    // Load features catalog (single file at root).
+    load_features_from_parquet();
 
     // Load cache tracking (single file at root).
     const std::string cache_file = data_dir_ + "/cache_tracking.parquet";
@@ -675,6 +689,53 @@ std::string DuckDBManager::list_indicators() const {
         md << "| `" << result->GetValue(0, i).ToString() << "` | "
            << result->GetValue(1, i).ToString() << " | "
            << result->GetValue(2, i).ToString() << " |\n";
+    }
+    return md.str();
+}
+
+// ---------------------------------------------------------------------------
+// Features catalog — materialised list of all available feature column names.
+// ---------------------------------------------------------------------------
+
+void DuckDBManager::sync_features() {
+    conn_->Query("DELETE FROM features");
+    // Build the feature list step by step for DuckDB compatibility.
+    conn_->Query("DELETE FROM features");
+
+    conn_->Query(
+        "INSERT OR IGNORE INTO features (name) SELECT DISTINCT indicator_name FROM indicators ORDER BY indicator_name");
+    conn_->Query(R"(
+        INSERT OR IGNORE INTO features (name) VALUES
+            ('open'), ('high'), ('low'), ('close'), ('volume'), ('adjusted_close')
+    )");
+    LOG_DEBUG("Features catalog synced");
+    LOG_DEBUG("Features catalog synced");
+    if (persist_) persist_features();
+}
+
+void DuckDBManager::persist_features() {
+    const std::string path = data_dir_ + "/features.parquet";
+    std::remove(path.c_str());
+    conn_->Query("COPY (SELECT name FROM features ORDER BY name) TO '" + path + "' (FORMAT PARQUET)");
+    LOG_DEBUG("Features persisted to " + path);
+}
+
+void DuckDBManager::load_features_from_parquet() {
+    const std::string path = data_dir_ + "/features.parquet";
+    if (fs::exists(path)) {
+        conn_->Query("INSERT INTO features SELECT * FROM read_parquet('" + path + "')");
+        LOG_DEBUG("Loaded features Parquet");
+    }
+}
+
+std::string DuckDBManager::list_features() const {
+    auto result = conn_->Query("SELECT name FROM features ORDER BY name");
+    if (result->HasError()) return "(no features table \n run `features --sync` first)\n";
+
+    std::ostringstream md;
+    md << "| # | Feature Name |\n|---|--------------|\n";
+    for (idx_t i = 0; i < result->RowCount(); ++i) {
+        md << "| " << (i + 1) << " | `" << result->GetValue(0, i).ToString() << "` |\n";
     }
     return md.str();
 }

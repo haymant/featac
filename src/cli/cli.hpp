@@ -22,6 +22,8 @@ struct CliArgs {
     bool quiet = false;
     bool list_indicators = false;
     bool refresh = false;
+    bool list_features = false;
+    bool sync_features = false;
     bool list_symbols = false;
     std::vector<std::string> add_symbols;
     std::vector<std::string> del_symbols;

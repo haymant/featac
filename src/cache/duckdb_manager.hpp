@@ -82,6 +82,18 @@ public:
     /// Return indicator metadata table formatted as markdown.
     std::string list_indicators() const;
 
+    /// Sync the features table from indicators table + OHLCV fields.
+    void sync_features();
+
+    /// Persist features table to Parquet.
+    void persist_features();
+
+    /// Load features from Parquet on startup.
+    void load_features_from_parquet();
+
+    /// Return feature names as a markdown table.
+    std::string list_features() const;
+
 private:
     mutable std::mutex mutex_;
     std::unique_ptr<duckdb::DuckDB> db_;

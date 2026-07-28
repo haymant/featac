@@ -23,6 +23,8 @@ Usage:
   featac symbols --add SYMBOLS
   featac symbols --del SYMBOLS
   featac backtest MODEL_PATH --from DATE --to DATE [options]
+  featac features --list
+  featac features --sync
 
 Commands:
   serve         Start REST API server
@@ -30,6 +32,7 @@ Commands:
   history       Fetch raw OHLCV history
   symbols       Manage symbol registry
   backtest      Run backtest with LightGBM model
+  features      Manage materialised features table
 
 Options:
   --from DATE           Start date (YYYY-MM-DD)
@@ -42,7 +45,8 @@ Options:
   --csv                 Output CSV with header (ML-ready, combine with --target)
   --target DAYS         Add forward-return target column (e.g. --target 1 for next-day return)
   --refresh             Iterate all symbols and fetch missing data since last_fetch_date
-  --list                List all supported indicators as markdown table
+  --list                List indicators or features columns (context-aware)
+  --sync                Rebuild the features table from source data
   --add SYMBOLS         Comma-separated symbols to add to registry
   --del SYMBOLS         Comma-separated symbols to delete from registry
   --quiet               Suppress log output (only emit requested data)
@@ -94,6 +98,8 @@ featac::CliArgs parse_cli(int argc, char* argv[]) {
             args.source = argv[++i];
         } else if (arg == "--list") {
             args.list_indicators = true;
+        } else if (arg == "--sync") {
+            args.sync_features = true;
         } else if (arg == "--add" && i + 1 < argc) {
             args.add_symbols = featac::split_csv(argv[++i]);
         } else if (arg == "--del" && i + 1 < argc) {

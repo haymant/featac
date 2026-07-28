@@ -141,7 +141,7 @@ python3 skills/featac-lightgbm/scripts/train.py ... --config my_params.json
 ## 5. Inspect Feature Importance & Tree Rules
 
 ```bash
-python3 skills/featac-lightgbm/scripts/show_importance.py .tmp/aapl_model.txt
+python3 skills/featac-lightgbm/scripts/show_importance.py .tmp/model.txt
 ```
 
 This prints:
@@ -152,7 +152,7 @@ This prints:
 ### Dump all trees as valid JSON with feature map
 
 ```bash
-python3 skills/featac-lightgbm/scripts/show_importance.py .tmp/aapl_model.txt --dump > .tmp/trees.json
+python3 skills/featac-lightgbm/scripts/show_importance.py .tmp/model.txt --dump > .tmp/trees.json
 ```
 
 The output is structured JSON with a `feature_map` (index → indicator name)

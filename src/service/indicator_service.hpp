@@ -55,6 +55,12 @@ public:
         const std::string& interval,
         const std::string& source = "yf");
 
+    /// Sync the materialised features table.
+    void sync_features() { cache_->sync_features(); }
+
+    /// Return feature names as a markdown table.
+    std::string list_features() const { return cache_->list_features(); }
+
     /// Access cache directly (for backtesting engine).
     std::shared_ptr<DuckDBManager> cache() const { return cache_; }
 
