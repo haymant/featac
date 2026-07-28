@@ -1,7 +1,6 @@
-use crate::bar::Trade;
 use crate::config::AlpacaConfig;
 use anyhow::{Result, anyhow};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use futures::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -9,6 +8,16 @@ use tokio::net::TcpStream;
 use tokio::time::interval;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{connect_async, MaybeTlsStream, WebSocketStream};
+
+// ── Trade type (was in crate::bar) ─────────────────────────────────
+
+#[derive(Debug, Clone)]
+pub struct Trade {
+    pub symbol: String,
+    pub price: f64,
+    pub size: u64,
+    pub timestamp: DateTime<Utc>,
+}
 
 #[derive(Debug, Clone, Serialize)]
 struct AuthMessage {
